@@ -588,6 +588,35 @@ def test_the_reindex_command_queues_interviews_missing_the_configured_model(
     assert run("--all").startswith(f"{interview_id}\nQueued 1")
 
 
+def test_the_remake_playback_command_queues_video_copies_only(
+    new_session: SessionFactory,
+    store: LocalMediaStore,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from swayambhu_worker import remake_playback
+
+    def run(*args: str) -> str:
+        remake_playback.main(list(args))
+        return capsys.readouterr().out
+
+    interview_id, runner = start(new_session, store, tmp_path)
+    drain(runner)
+    assert run() == "Queued 0 interview(s) for a new playback copy\n"  # audio copy
+
+    with new_session() as session:  # as if the recording were a video
+        session.execute(update(MediaFileRow).values(content_type="video/mp4"))
+        session.commit()
+    assert run("--dry-run") == (
+        f"{interview_id}\nWould queue 1 interview(s) for a new playback copy\n"
+    )
+    assert run() == f"{interview_id}\nQueued 1 interview(s) for a new playback copy\n"
+    assert run().startswith("Queued 0")  # its playback job is already waiting
+    with new_session() as session:
+        queued = select(func.count()).where(JobRow.kind == "playback", JobRow.state == "queued")
+        assert session.scalar(queued) == 1
+
+
 def test_pieces_are_transcribed_several_at_once_and_kept_in_order(
     new_session: SessionFactory, store: LocalMediaStore, tmp_path: Path
 ) -> None:

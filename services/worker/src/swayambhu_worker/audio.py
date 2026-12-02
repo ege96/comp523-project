@@ -198,12 +198,20 @@ def has_video(path: Path) -> bool:
     return _motion_video_stream(path) is not None
 
 
+# Seconds between keyframes in a video playback copy. A player can only start drawing at a
+# keyframe, so a seek downloads and decodes everything from the keyframe before the target.
+# x264 places one only every 250 frames (10 s at 25 fps) in footage with few scene changes,
+# such as an interview, which made a seek about 3x slower; every 2 s adds about 3% to the size.
+KEYFRAME_SECONDS = 2
+
+
 def make_playback(
     source: Path, target_stem: Path, heartbeat: Callable[[], None] | None = None
 ) -> tuple[Path, str]:
     """A copy every browser plays and can seek in while streaming: H.264/AAC MP4 at
     up to 720p for video, AAC M4A for audio. `+faststart` puts the index first, so playback
-    starts before the whole file arrives. Returns the file and its content type."""
+    starts before the whole file arrives, and video has a keyframe every `KEYFRAME_SECONDS`.
+    Returns the file and its content type."""
     common = ["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1"]
     video_stream = _motion_video_stream(source)
     if video_stream is not None:
@@ -212,6 +220,7 @@ def make_playback(
             "-map", f"0:{video_stream}", "-map", "0:a:0?", "-c:v", "libx264",
             "-preset", "veryfast", "-crf", "26",
             "-vf", "scale=-2:'min(720,ih)'", "-pix_fmt", "yuv420p",
+            "-force_key_frames", f"expr:gte(t,n_forced*{KEYFRAME_SECONDS})",
         ]  # fmt: skip
         content_type = "video/mp4"
     else:
