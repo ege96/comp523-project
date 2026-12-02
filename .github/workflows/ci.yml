@@ -30,7 +30,7 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U swayambhu"
+          --health-cmd "pg_isready -U swayambhu -d swayambhu_test"
           --health-interval 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://swayambhu@localhost:5432/swayambhu_test
@@ -70,7 +70,7 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U swayambhu"
+          --health-cmd "pg_isready -U swayambhu -d swayambhu_worker_test"
           --health-interval 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://swayambhu@localhost:5432/swayambhu_worker_test
@@ -112,7 +112,7 @@ jobs:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U swayambhu"
+          --health-cmd "pg_isready -U swayambhu -d swayambhu_perf_test"
           --health-interval 5s --health-retries 10
     env:
       DATABASE_URL: postgresql://swayambhu@localhost:5432/swayambhu_perf_test
