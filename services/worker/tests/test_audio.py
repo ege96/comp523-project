@@ -73,13 +73,15 @@ def test_playback_copy_of_audio_is_m4a(tmp_path: Path) -> None:
     assert abs(audio.duration_ms(made) - 3_000) < 100
 
 
-def test_playback_copy_of_video_is_mp4_at_most_720p(tmp_path: Path) -> None:
+def test_playback_copy_of_video_is_mp4_at_most_720p_with_frequent_keyframes(
+    tmp_path: Path,
+) -> None:
     source = tmp_path / "clip.mkv"
     subprocess.run(  # noqa: S603
         [  # noqa: S607
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-            "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=10:duration=2",
-            "-f", "lavfi", "-i", "sine=duration=2", "-shortest", str(source),
+            "-f", "lavfi", "-i", "testsrc=size=1920x1080:rate=10:duration=5",
+            "-f", "lavfi", "-i", "sine=duration=5", "-shortest", str(source),
         ],
         check=True,
     )  # fmt: skip
@@ -92,6 +94,14 @@ def test_playback_copy_of_video_is_mp4_at_most_720p(tmp_path: Path) -> None:
         capture_output=True, text=True, check=True,
     )  # fmt: skip
     assert probe.stdout.strip() == "720"
+    # Seeks land on a keyframe nearby; x264 alone would place only the first one here.
+    keyframes = subprocess.run(  # noqa: S603
+        ["ffprobe", "-v", "error", "-select_streams", "v", "-skip_frame", "nokey",  # noqa: S607
+         "-show_entries", "frame=pts_time", "-of", "csv=p=0", str(made)],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    times = [round(float(t.strip(","))) for t in keyframes.stdout.split()]
+    assert times == [0, 2, 4]
 
 
 def test_audio_with_cover_art_gets_an_audio_playback_copy(tmp_path: Path) -> None:

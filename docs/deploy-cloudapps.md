@@ -154,6 +154,8 @@ Changing `MEDIA_URL_SECRET` only makes open media links stop working until the p
 
 **Change the search model.** Change `EMBEDDING_MODEL` as above (the images must include the model; see the README), then run `oc exec deploy/worker -- python -m swayambhu_worker.reindex` (add `--dry-run` first to see what it would do). Keyword search keeps working while it runs.
 
+**Remake video playback copies.** After a change to how playback copies are encoded, run `oc exec deploy/worker -- python -m swayambhu_worker.remake_playback` (`--dry-run` first lists them). It queues a new copy of every interview with video, made from the original upload; viewers keep the old copy until each new one is ready. An hour of video takes the worker about 12 minutes.
+
 ## 5. Backups and restore
 
 Back up two things: the database (details, transcripts, corrections, admins) and the media volume (recordings). The search index is rebuilt from the transcripts, so a database backup covers it.

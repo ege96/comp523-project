@@ -94,6 +94,21 @@ So, apart from the provider's own transcription time, an hour of audio is ready 
 
 Seeking stays near a second even on the slow link, because playback copies are written with `+faststart` and served with range requests. The slow video start comes from the test pattern's bitrate being above the link speed.
 
+### Keyframe spacing (2026-12-02)
+
+The 30:00 seek above lands exactly on a keyframe. A transcript line usually doesn't, and the player has to download and decode from the keyframe before it. x264 puts one only every 250 frames (10 s at 25 fps) in footage with few scene changes, like an interview. Playback copies now get one every 2 s (`KEYFRAME_SECONDS` in the worker).
+
+Measured with `media_timing.js`-style runs: a 10-minute 720p 25 fps test video at about 1.8 Mbit/s, encoded with the worker's settings with x264's scene-change keyframes off (as in a static interview shot), served with range requests, Chromium with a cold cache, `preload="metadata"`, then a jump to 8 times that are not on a keyframe. Time is from setting `currentTime` to `playing`.
+
+| Network | Keyframe every 10 s, median / max | Every 2 s, median / max |
+|---|---|---|
+| unthrottled | 316 / 396 ms | 120 / 139 ms |
+| 25 Mbit/s, 40 ms | 686 / 870 ms | 213 / 278 ms |
+| 10 Mbit/s, 100 ms | 1.57 / 1.95 s | 0.53 / 0.59 s |
+| 1.5 Mbit/s, 300 ms | 9.8 / 12.2 s | 2.8 / 3.3 s |
+
+The file grew 2.8% (133.5 to 137.3 MB). Audio copies (AAC) seek precisely and are unchanged.
+
 ## HNSW index and fewer round trips
 
 Search now walks the HNSW halfvec index with `hnsw.ef_search` 1000, which the worker builds. Each search makes three queries instead of five: both candidate searches run as one query, and a page's interviews and excerpts come from one more. Measured on 2026-11-27 in one session, against this branch without those two changes ("before"), with the full 953 queries, 2 passes and 2 fresh starts each.
