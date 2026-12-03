@@ -24,6 +24,8 @@ export type UploadHandle = {
    * on the server until the worker sweeps it.
    */
   abort: () => void;
+  /** Stops sending and deletes the partial upload from the server, so it can't be resumed. */
+  discard: () => void;
 };
 
 // The API holds one PATCH body in memory and refuses chunks over 64 MiB. Smaller chunks
@@ -107,7 +109,8 @@ export function startUpload(
         const token = await getToken();
         // tus opens each request before this runs and sends it after, and aborting a request
         // that isn't sent yet does nothing: Stop pressed meanwhile would let a chunk go out.
-        if (aborted) throw new UploadStopped();
+        // Discarding sends a DELETE after Stop; that one has to go out.
+        if (aborted && req.getMethod() !== "DELETE") throw new UploadStopped();
         if (token) req.setHeader("Authorization", `Bearer ${token}`);
       },
       onAfterResponse: (_req, res) => {
@@ -146,6 +149,11 @@ export function startUpload(
     abort: () => {
       aborted = true;
       void upload?.abort();
+    },
+    discard: () => {
+      aborted = true;
+      // Best effort: if the DELETE fails, the worker's sweep removes the partial upload later.
+      upload?.abort(true).catch(() => undefined);
     },
   };
 }

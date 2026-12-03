@@ -1,7 +1,10 @@
 import { expect, it } from "vitest";
 
 import {
+  bytesToSend,
   droppedFiles,
+  isLocked,
+  isPending,
   listNames,
   NO_SHARED_DETAILS,
   rowsForFiles,
@@ -57,4 +60,16 @@ it("fills only the details a row leaves empty, and names skipped files briefly",
   expect(listNames(["a"])).toBe("a");
   expect(listNames(["a", "b", "c"])).toBe("a, b and c");
   expect(listNames(["a", "b", "c", "d"])).toBe("a, b and 2 more");
+});
+
+it("keeps a stopped row to send, counting only the bytes it hasn't sent", () => {
+  const [row] = rowsForFiles(
+    [],
+    [new File(["x".repeat(10)], "a.mp3", { type: "audio/mpeg" })],
+  ).rows;
+  if (!row) throw new Error("no row");
+  const stopped = { phase: "stopped", sent: 4 } as const;
+  expect(isPending(stopped)).toBe(true);
+  expect(isLocked(stopped)).toBe(false);
+  expect(bytesToSend([row], { [row.key]: stopped })).toBe(6);
 });

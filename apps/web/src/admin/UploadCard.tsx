@@ -39,6 +39,8 @@ import {
 } from "./uploadQueue";
 
 const LEAVE_WARNING = "Leave this page? The upload will stop.";
+// After Stop, Resume appears where Stop was. A second click meant for Stop shouldn't press it.
+const RESUME_DELAY_MS = 1000;
 const FILE_ERROR_ID = "upload-file-error";
 
 type Skipped = { notMedia: string[]; duplicates: string[] };
@@ -81,6 +83,9 @@ export function UploadCard() {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [skipped, setSkipped] = useState<Skipped | null>(null);
   const [running, setRunning] = useState(false);
+  const [justStopped, setJustStopped] = useState(false);
+  // Each row's latest upload, so removing a stopped row can delete its partial upload.
+  const handles = useRef(new Map<string, UploadHandle>());
   const current = useRef<{ handle: UploadHandle; stop: () => void } | null>(null);
   const stopped = useRef(false);
   const wasStopped = () => stopped.current; // read afresh after each await
@@ -140,12 +145,14 @@ export function UploadCard() {
 
   async function sendOne(row: QueueRow) {
     setRow(row.key, { phase: "uploading", sent: 0 });
+    handles.current.get(row.key)?.abort();
     const handle = startUpload(row.file, metadataOf(row), {
       getToken: viewer.getToken,
       onProgress: (sent) => {
         setRow(row.key, { phase: "uploading", sent });
       },
     });
+    handles.current.set(row.key, handle);
     const stop = new Promise<never>((_resolve, reject) => {
       current.current = {
         handle,
@@ -163,12 +170,17 @@ export function UploadCard() {
         prefixes.map((prefix) => queryClient.invalidateQueries({ queryKey: [prefix, viewer.key] })),
       );
     } catch (error) {
-      setRow(
-        row.key,
-        error instanceof Stopped
-          ? { phase: "ready" }
-          : { phase: "failed", message: uploadErrorMessage(error) },
-      );
+      if (error instanceof Stopped) {
+        setStatus((s) => {
+          const was = s[row.key];
+          return {
+            ...s,
+            [row.key]: { phase: "stopped", sent: was?.phase === "uploading" ? was.sent : 0 },
+          };
+        });
+      } else {
+        setRow(row.key, { phase: "failed", message: uploadErrorMessage(error) });
+      }
     }
   }
 
@@ -176,6 +188,10 @@ export function UploadCard() {
     stopped.current = true;
     current.current?.handle.abort();
     current.current?.stop();
+    setJustStopped(true);
+    window.setTimeout(() => {
+      setJustStopped(false);
+    }, RESUME_DELAY_MS);
   };
 
   const addFiles = (files: File[]) => {
@@ -186,6 +202,8 @@ export function UploadCard() {
   };
 
   const removeRow = (key: string) => {
+    handles.current.get(key)?.discard();
+    handles.current.delete(key);
     form.setFieldValue(
       "rows",
       form.getFieldValue("rows").filter((r) => r.key !== key),
@@ -217,6 +235,8 @@ export function UploadCard() {
     const foldable = rows.length > 1;
     const isOpen = !foldable || (open[row.key] ?? false);
     const locked = isLocked(rowStatus);
+    // A stopped row keeps its details: changed ones would start the upload again from zero.
+    const detailsLocked = locked || rowStatus?.phase === "stopped";
     const tooBig = maxUploadBytes !== undefined && row.file.size > maxUploadBytes;
     const detailsId = `upload-details-${row.key}`;
     return (
@@ -260,7 +280,7 @@ export function UploadCard() {
                 label="Interview title"
                 required
                 value={field.state.value}
-                disabled={locked}
+                disabled={detailsLocked}
                 onChange={(e) => {
                   field.handleChange(e.target.value);
                 }}
@@ -291,7 +311,7 @@ export function UploadCard() {
                   <IntervieweeField
                     value={field.state.value}
                     options={interviewees}
-                    disabled={locked}
+                    disabled={detailsLocked}
                     onChange={field.handleChange}
                   />
                 )}
@@ -300,7 +320,7 @@ export function UploadCard() {
                 {(field) => (
                   <LanguageField
                     value={field.state.value}
-                    disabled={locked}
+                    disabled={detailsLocked}
                     onChange={field.handleChange}
                   />
                 )}
@@ -315,7 +335,7 @@ export function UploadCard() {
                     onChange={field.handleChange}
                     onBlur={field.handleBlur}
                     error={shownError(field.state.meta)}
-                    disabled={locked}
+                    disabled={detailsLocked}
                   />
                 )}
               </form.Field>
@@ -369,6 +389,7 @@ export function UploadCard() {
             const rows = field.state.value;
             const pending = rows.filter((r) => isPending(status[r.key])).length;
             const finished = rows.filter((r) => status[r.key]?.phase === "done").length;
+            const resuming = rows.some((r) => status[r.key]?.phase === "stopped");
             const toSend = bytesToSend(rows, status);
             return (
               <>
@@ -421,11 +442,16 @@ export function UploadCard() {
                     {finished > 0 && !running ? (
                       <Button onClick={clearFinished}>Clear finished</Button>
                     ) : null}
+                    {/* Separate keys: reusing Stop's element for the submit button would turn
+                        the Stop click into a submit and start the upload again. */}
                     {running ? (
-                      <Button onClick={stop}>Stop</Button>
+                      <Button key="stop" onClick={stop} disabled={justStopped}>
+                        {justStopped ? "Stopping" : "Stop"}
+                      </Button>
                     ) : (
-                      <Button type="submit" variant="contained">
-                        {pending > 1 ? `Upload ${String(pending)} recordings` : "Upload"}
+                      <Button key="submit" type="submit" variant="contained" disabled={justStopped}>
+                        {(resuming ? "Resume" : "Upload") +
+                          (pending > 1 ? ` ${String(pending)} recordings` : "")}
                       </Button>
                     )}
                   </Stack>
@@ -477,6 +503,16 @@ function RowProgress({
             aria-label={`Upload progress of ${row.file.name}`}
           />
         </Stack>
+      );
+    }
+    case "stopped": {
+      const total = row.file.size;
+      const percent = total > 0 ? Math.floor((status.sent / total) * 100) : 0;
+      return (
+        <Typography variant="body2" color="text.secondary">
+          Stopped at {percent}% · {formatBytes(status.sent)} of {formatBytes(total)}. Resume carries
+          on from here; Remove discards what was sent.
+        </Typography>
       );
     }
     case "done":

@@ -15,12 +15,14 @@ import { fakeAuthClient, renderApp, stubApi } from "../test/renderApp";
 type FakeUpload = {
   start: Mock;
   abort: Mock;
+  discard: Mock;
   finish: (interviewId: string) => void;
   fail: (error: Error) => void;
 };
 const upload = vi.hoisted((): FakeUpload => ({
   start: vi.fn(),
   abort: vi.fn(),
+  discard: vi.fn(),
   finish: () => {},
   fail: () => {},
 }));
@@ -32,6 +34,7 @@ vi.mock("./upload", async (importOriginal) => ({
       upload.fail = reject;
     }),
     abort: upload.abort,
+    discard: upload.discard,
   })),
 }));
 
@@ -44,6 +47,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   upload.start.mockClear();
   upload.abort.mockClear();
+  upload.discard.mockClear();
 });
 
 const id = interviewSummary.id;
@@ -362,14 +366,33 @@ describe("admin page", () => {
     expect(screen.queryByRole("group", { name: "dawn.m4a" })).toBeNull();
   });
 
-  it("stops the upload, keeping the rest to send later", async () => {
+  it("stops the upload where it was, keeping the rest to send later", async () => {
     await openUploadForm();
     await addFiles(recording(), recording("dawn.m4a"));
     await userEvent.click(screen.getByRole("button", { name: "Upload 2 recordings" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    const stop = await screen.findByRole("button", { name: "Stop" });
+    await userEvent.click(stop);
     expect(upload.abort).toHaveBeenCalled();
-    expect(await screen.findByRole("button", { name: "Upload 2 recordings" })).toBeTruthy();
+    expect(within(row("village-talk.mp3")).getByText(/^Stopped at 0%/)).toBeTruthy();
+
+    // Resume takes Stop's place but is its own element: a browser would otherwise submit the
+    // form with the Stop click, starting the upload again. It waits a moment, so a second
+    // click meant for Stop doesn't resume either.
+    const resume = screen.getByRole("button", { name: "Resume 2 recordings" });
+    expect(resume).not.toBe(stop);
+    expect((resume as HTMLButtonElement).disabled).toBe(true);
+    await vi.waitFor(() => {
+      expect((resume as HTMLButtonElement).disabled).toBe(false);
+    }, SLOW);
     expect(upload.start).toHaveBeenCalledTimes(1);
+
+    // Removing a stopped recording deletes what it had sent.
+    await userEvent.click(
+      within(row("village-talk.mp3")).getByRole("button", { name: "Remove village-talk.mp3" }),
+    );
+    expect(upload.discard).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+    expect(upload.start).toHaveBeenCalledTimes(2);
   });
 
   it("warns when a batch won't fit and flags a file over the size limit", async () => {
