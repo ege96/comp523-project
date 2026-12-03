@@ -172,7 +172,16 @@ class InterviewRow(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
+    # Search matches the query's words against title, description, interviewer, location and
+    # the interviewee's name. Database triggers (migration 0014) fill these, because a
+    # generated column can't read the name from `interviewees`. Never set them here; they
+    # are deferred so listing interviews doesn't load them.
+    details_english_tsv: Mapped[Any] = mapped_column(TSVECTOR, nullable=True, deferred=True)
+    details_simple_tsv: Mapped[Any] = mapped_column(TSVECTOR, nullable=True, deferred=True)
+
     __table_args__ = (
+        Index("interviews_details_english_tsv_idx", "details_english_tsv", postgresql_using="gin"),
+        Index("interviews_details_simple_tsv_idx", "details_simple_tsv", postgresql_using="gin"),
         CheckConstraint(_one_of("visibility", VISIBILITIES), name="visibility_valid"),
         CheckConstraint(_one_of("status", STATUSES), name="status_valid"),
         CheckConstraint(

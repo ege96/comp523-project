@@ -255,21 +255,13 @@ def _keyword_query(
 def _detail_matches(
     session: DbSession, viewer: CurrentViewer, q: str, where: list[ColumnElement[bool]]
 ) -> tuple[list[InterviewSummary], bool]:
-    """The best DETAIL_MATCHES interviews whose details contain the query's words, and
-    whether more match. The details are a few short fields per interview, so they are
-    matched on the fly rather than indexed."""
-    details = func.concat_ws(
-        " ",
-        InterviewRow.title,
-        InterviewRow.description,
-        InterviewRow.interviewer,
-        InterviewRow.location,
-        IntervieweeRow.display_name,
-    )
+    """The best DETAIL_MATCHES interviews whose details (title, description, interviewer,
+    location, interviewee) contain the query's words, and whether more match. The details
+    are parsed into indexed columns when they change (migration 0014)."""
     english_q = func.websearch_to_tsquery(_ENGLISH, q)
     simple_q = func.websearch_to_tsquery(_SIMPLE, q)
-    english_tsv = func.to_tsvector(_ENGLISH, details)
-    simple_tsv = func.to_tsvector(_SIMPLE, details)
+    english_tsv = InterviewRow.details_english_tsv
+    simple_tsv = InterviewRow.details_simple_tsv
     rank = func.greatest(
         func.ts_rank_cd(english_tsv, english_q), func.ts_rank_cd(simple_tsv, simple_q)
     )
