@@ -14,11 +14,15 @@ export type QueueRow = {
   recordedOn: DateParts;
 };
 
-/** Where a row's upload is. Rows start "ready"; Upload makes every ready or failed row wait. */
+/**
+ * Where a row's upload is. Rows start "ready"; Upload makes every ready, stopped or failed row
+ * wait. Stop pauses the row being sent at the bytes it had sent; Resume carries on from there.
+ */
 export type RowStatus =
   | { phase: "ready" }
   | { phase: "waiting" }
   | { phase: "uploading"; sent: number }
+  | { phase: "stopped"; sent: number }
   | { phase: "done"; interviewId: string }
   | { phase: "failed"; message: string };
 
@@ -100,9 +104,11 @@ export function rowError(row: QueueRow, maxUploadBytes: number | undefined): str
   return titleError(row.title) ?? datePartsError(row.recordedOn);
 }
 
-/** Rows still to send: not uploaded yet, or failed. */
+/** Rows still to send: not uploaded yet, stopped part way, or failed. */
 export function isPending(status: RowStatus | undefined): boolean {
-  return !status || status.phase === "ready" || status.phase === "failed";
+  return (
+    !status || status.phase === "ready" || status.phase === "stopped" || status.phase === "failed"
+  );
 }
 
 /** A row that can't be changed or removed: it is queued, sending, or sent. */
@@ -115,7 +121,8 @@ export function bytesToSend(rows: readonly QueueRow[], status: Record<string, Ro
   return rows.reduce((sum, row) => {
     const s = status[row.key];
     if (s?.phase === "done") return sum;
-    return sum + row.file.size - (s?.phase === "uploading" ? s.sent : 0);
+    const sent = s?.phase === "uploading" || s?.phase === "stopped" ? s.sent : 0;
+    return sum + row.file.size - sent;
   }, 0);
 }
 

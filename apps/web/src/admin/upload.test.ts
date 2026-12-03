@@ -123,6 +123,7 @@ it("sends nothing and reports nothing once stopped", async () => {
   // Stop lands while a chunk's request waits for its token: tus would still send it.
   const headers: Record<string, string> = {};
   const before = options.onBeforeRequest?.({
+    getMethod: () => "PATCH",
     setHeader: (k: string, v: string) => (headers[k] = v),
   } as never);
   handle.abort();
@@ -143,4 +144,25 @@ it("sends nothing and reports nothing once stopped", async () => {
     new Promise((resolve) => setTimeout(resolve, 20, "pending")),
   ]);
   expect(settled).toBe("pending");
+});
+
+it("lets the DELETE that discards a stopped upload go out", async () => {
+  const handle = startUpload(
+    file,
+    { title: "T" },
+    {
+      getToken: () => Promise.resolve("tok"),
+      onProgress: vi.fn(),
+    },
+  );
+  await vi.waitFor(() => {
+    expect(fake.options).toBeDefined();
+  });
+  handle.discard();
+  const headers: Record<string, string> = {};
+  await fake.options?.onBeforeRequest?.({
+    getMethod: () => "DELETE",
+    setHeader: (k: string, v: string) => (headers[k] = v),
+  } as never);
+  expect(headers).toEqual({ Authorization: "Bearer tok" });
 });
