@@ -456,8 +456,9 @@ export function UploadCard() {
                       </Button>
                     ) : (
                       <Button key="submit" type="submit" variant="contained" disabled={justStopped}>
-                        {(resuming ? "Resume" : "Upload") +
-                          (pending > 1 ? ` ${String(pending)} recordings` : "")}
+                        {resuming
+                          ? `Resume${pending > 1 ? ` ${String(pending)} uploads` : ""}`
+                          : `Upload${pending > 1 ? ` ${String(pending)} recordings` : ""}`}
                       </Button>
                     )}
                   </Stack>

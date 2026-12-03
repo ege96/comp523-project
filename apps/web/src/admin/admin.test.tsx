@@ -389,7 +389,7 @@ describe("admin page", () => {
     // Resume takes Stop's place but is its own element: a browser would otherwise submit the
     // form with the Stop click, starting the upload again. It waits a moment, so a second
     // click meant for Stop doesn't resume either.
-    const resume = screen.getByRole("button", { name: "Resume 2 recordings" });
+    const resume = screen.getByRole("button", { name: "Resume 2 uploads" });
     expect(resume).not.toBe(stop);
     expect((resume as HTMLButtonElement).disabled).toBe(true);
     await vi.waitFor(() => {
@@ -403,7 +403,7 @@ describe("admin page", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
     await vi.waitFor(() => {
       expect(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Resume 2 recordings" }).disabled,
+        screen.getByRole<HTMLButtonElement>("button", { name: "Resume 2 uploads" }).disabled,
       ).toBe(false);
     }, SLOW);
 
