@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   screen,
@@ -18,6 +19,7 @@ type FakeUpload = {
   discard: Mock;
   finish: (interviewId: string) => void;
   fail: (error: Error) => void;
+  progress: (sent: number, total: number) => void;
 };
 const upload = vi.hoisted((): FakeUpload => ({
   start: vi.fn(),
@@ -25,17 +27,23 @@ const upload = vi.hoisted((): FakeUpload => ({
   discard: vi.fn(),
   finish: () => {},
   fail: () => {},
+  progress: () => {},
 }));
 vi.mock("./upload", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./upload")>()),
-  startUpload: upload.start.mockImplementation(() => ({
-    done: new Promise<string>((resolve, reject) => {
-      upload.finish = resolve;
-      upload.fail = reject;
-    }),
-    abort: upload.abort,
-    discard: upload.discard,
-  })),
+  startUpload: upload.start.mockImplementation(
+    (_file: File, _meta: unknown, opts: { onProgress: FakeUpload["progress"] }) => {
+      upload.progress = opts.onProgress;
+      return {
+        done: new Promise<string>((resolve, reject) => {
+          upload.finish = resolve;
+          upload.fail = reject;
+        }),
+        abort: upload.abort,
+        discard: upload.discard,
+      };
+    },
+  ),
 }));
 
 // The admin pages load on demand, which can be slow on a busy CI runner.
@@ -368,12 +376,15 @@ describe("admin page", () => {
 
   it("stops the upload where it was, keeping the rest to send later", async () => {
     await openUploadForm();
-    await addFiles(recording(), recording("dawn.m4a"));
+    await addFiles(recording("village-talk.mp3", 4_096), recording("dawn.m4a"));
     await userEvent.click(screen.getByRole("button", { name: "Upload 2 recordings" }));
     const stop = await screen.findByRole("button", { name: "Stop" });
+    act(() => {
+      upload.progress(1_024, 4_096);
+    });
     await userEvent.click(stop);
     expect(upload.abort).toHaveBeenCalled();
-    expect(within(row("village-talk.mp3")).getByText(/^Stopped at 0%/)).toBeTruthy();
+    expect(within(row("village-talk.mp3")).getByText("Stopped · 1 KB of 4 KB")).toBeTruthy();
 
     // Resume takes Stop's place but is its own element: a browser would otherwise submit the
     // form with the Stop click, starting the upload again. It waits a moment, so a second
@@ -386,13 +397,23 @@ describe("admin page", () => {
     }, SLOW);
     expect(upload.start).toHaveBeenCalledTimes(1);
 
+    // Resuming carries the bar on from where it stopped.
+    await userEvent.click(resume);
+    expect(within(row("village-talk.mp3")).getByText("Uploading · 1 KB of 4 KB")).toBeTruthy();
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    await vi.waitFor(() => {
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "Resume 2 recordings" }).disabled,
+      ).toBe(false);
+    }, SLOW);
+
     // Removing a stopped recording deletes what it had sent.
     await userEvent.click(
       within(row("village-talk.mp3")).getByRole("button", { name: "Remove village-talk.mp3" }),
     );
     expect(upload.discard).toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Upload" }));
-    expect(upload.start).toHaveBeenCalledTimes(2);
+    expect(upload.start).toHaveBeenCalledTimes(3);
   });
 
   it("warns when a batch won't fit and flags a file over the size limit", async () => {
