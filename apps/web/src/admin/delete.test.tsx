@@ -1,4 +1,4 @@
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -113,5 +113,59 @@ describe("deleting an interview", () => {
 
     const link = await screen.findByRole("link", { name: "Delete this interview" }, SLOW);
     expect(link.getAttribute("href")).toBe("#delete");
+  });
+});
+
+describe("when another admin deletes the interview meanwhile", () => {
+  const goneNotice = /This interview has been deleted, perhaps by another admin/;
+  // What the API answers for a deleted interview, on every admin route.
+  function deleted(api: ReturnType<typeof routes>) {
+    const gone = { status: 404, body: { detail: "Interview not found" } };
+    return {
+      ...api,
+      [path]: gone,
+      [`${path}/jobs`]: gone,
+      [`${path}/transcript`]: gone,
+      [`${path}/segments/0`]: gone,
+    };
+  }
+
+  it("says so instead of offering to publish it", async () => {
+    const api = routes(detail);
+    stubApi(api);
+    renderApp(`/admin/interviews/${detail.id}`, fakeAuthClient({ signedIn: true }));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Publish" }, SLOW));
+    stubApi(deleted(api));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Publish" }));
+
+    expect(await screen.findByText(goneNotice, {}, SLOW)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
+    expect(screen.queryByText(/Try again/)).toBeNull();
+    expect(screen.getByRole("link", { name: "All interviews" })).toBeTruthy();
+  });
+
+  it("says so when a line can't be saved, and lets the admin leave without asking", async () => {
+    const api = routes(detail);
+    stubApi(api);
+    const router = renderApp(`/admin/interviews/${detail.id}`, fakeAuthClient({ signedIn: true }));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit line at 0:00" }, SLOW));
+    const form = screen.getByRole("form", { name: "Edit line at 0:00" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Original" }), {
+      target: { value: "नयाँ" },
+    });
+    stubApi(deleted(api));
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(goneNotice, {}, SLOW)).toBeTruthy();
+    // The unsaved line went with the editor, so leaving doesn't warn about it.
+    const confirm = vi.spyOn(window, "confirm");
+    await userEvent.click(screen.getByRole("link", { name: "All interviews" }));
+    await vi.waitFor(() => {
+      expect(router.state.location.pathname).toBe("/admin");
+    });
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

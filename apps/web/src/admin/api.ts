@@ -218,11 +218,11 @@ export function useEditSegment(interviewId: string) {
       );
       return refreshAfterTextEdit(queryClient, viewer, interviewId);
     },
-    // The line may have changed on the server anyway (a refused save after someone else's).
+    // The line may have changed on the server anyway (a refused save after someone else's),
+    // or the interview may be gone (deleted by another admin): re-read the interview with its
+    // transcript, and the page says so if it's gone.
     onError: () =>
-      queryClient.invalidateQueries({
-        queryKey: adminQueries.transcript(viewer, interviewId).queryKey,
-      }),
+      queryClient.invalidateQueries({ queryKey: ["interviews", viewer.key, interviewId] }),
   });
 }
 
@@ -264,10 +264,10 @@ export function useReplaceText(interviewId: string) {
       );
       return items.length > 0 ? refreshAfterTextEdit(queryClient, viewer, interviewId) : undefined;
     },
+    // Lines may have changed on the server anyway, or the interview may be gone (deleted by another admin): re-read the interview with its
+    // transcript, and the page says so if it's gone.
     onError: () =>
-      queryClient.invalidateQueries({
-        queryKey: adminQueries.transcript(viewer, interviewId).queryKey,
-      }),
+      queryClient.invalidateQueries({ queryKey: ["interviews", viewer.key, interviewId] }),
   });
 }
 
@@ -343,6 +343,12 @@ export function useRerun(interviewId: string) {
   });
 }
 
+/** Marks this tab's delete of an interview, so its page doesn't take its own delete for
+ * someone else's while it finishes. */
+export function deleteMutationKey(interviewId: string) {
+  return ["deleteInterview", interviewId] as const;
+}
+
 /** Deleting was refused because the interview is published (visitors could be on it). */
 export class StillPublished extends Error {
   constructor() {
@@ -360,6 +366,7 @@ export function useDeleteInterview(interviewId: string) {
   const { viewer } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: deleteMutationKey(interviewId),
     mutationFn: async () => {
       const token = await viewer.getToken();
       const url = `${API_BASE_URL}/api/interviews/${encodeURIComponent(interviewId)}`;
@@ -375,7 +382,11 @@ export function useDeleteInterview(interviewId: string) {
       queryClient.removeQueries({ queryKey: ["interviews", viewer.key, interviewId] });
       await Promise.all(
         ["interviews", "search", "storage"].map((prefix) =>
-          queryClient.invalidateQueries({ queryKey: [prefix, viewer.key] }),
+          queryClient.invalidateQueries({
+            queryKey: [prefix, viewer.key],
+            // Not the deleted interview's own queries: refetched, they'd only be 404s.
+            predicate: (query) => query.queryKey[2] !== interviewId,
+          }),
         ),
       );
     },

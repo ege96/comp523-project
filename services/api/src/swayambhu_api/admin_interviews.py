@@ -13,7 +13,6 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, exists, func, or_, select, update
-from sqlalchemy.orm import Session
 from swayambhu_core import jobs, transcripts
 from swayambhu_core.languages import sync_interview_languages
 from swayambhu_core.models import (
@@ -27,6 +26,7 @@ from swayambhu_core.models import (
 from swayambhu_core.recordings import interview_prefix
 from swayambhu_core.storage import LocalMediaStore
 
+from swayambhu_api.admin_lookup import interview_or_404
 from swayambhu_api.auth import CurrentAdmin
 from swayambhu_api.config import Settings, get_settings
 from swayambhu_api.db import DbSession
@@ -86,13 +86,6 @@ class JobList(BaseModel):
     items: list[Job]
 
 
-def _interview(session: Session, interview_id: uuid.UUID) -> InterviewRow:
-    interview = session.get(InterviewRow, interview_id)
-    if interview is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Interview not found")
-    return interview
-
-
 @router.patch("/api/interviews/{interview_id}", status_code=status.HTTP_204_NO_CONTENT)
 def update_interview(
     interview_id: uuid.UUID, update: InterviewUpdate, _admin: CurrentAdmin, session: DbSession
@@ -103,7 +96,7 @@ def update_interview(
     provider calls, and transcribing again would replace corrections. The admin page offers
     those as separate actions.
     """
-    interview = _interview(session, interview_id)
+    interview = interview_or_404(session, interview_id, lock=True)
     sent = update.model_fields_set
     if update.visibility is not None:
         interview.visibility = update.visibility
@@ -163,7 +156,7 @@ def interview_counts(_admin: CurrentAdmin, session: DbSession) -> InterviewCount
 @router.get("/api/interviews/{interview_id}/jobs", response_model=JobList)
 def list_jobs(interview_id: uuid.UUID, _admin: CurrentAdmin, session: DbSession) -> JobList:
     """Every processing step queued for an interview, oldest first, with retries and errors."""
-    _interview(session, interview_id)
+    interview_or_404(session, interview_id)
     rows = session.scalars(
         select(JobRow).where(JobRow.interview_id == interview_id).order_by(JobRow.id)
     )
@@ -207,9 +200,8 @@ def rerun(interview_id: uuid.UUID, body: Rerun, _admin: CurrentAdmin, session: D
     Transcribing again replaces every line, so when admins have corrected any it is refused
     (409, with `corrected_lines`) unless `replace_corrections` says to go ahead.
     """
-    interview = _interview(session, interview_id)
     # Locked, so a line saved at the same moment is counted here, or refused once this commits.
-    transcripts.lock_interview(session, interview_id)
+    interview = interview_or_404(session, interview_id, lock=True)
     kinds = _RERUN_KINDS[body.step]
     if session.scalar(
         select(
