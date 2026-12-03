@@ -232,6 +232,17 @@ def test_search_finds_interviews_by_their_details(
     assert titles(as_viewer(client, ADMIN), "Hidden") == ["private"]
     assert titles(visitor, "Maya", "&media=audio") == []  # filters apply too
     assert titles(visitor, "Maya", "&offset=20") == []  # first page only
+    assert titles(visitor, "Maya stairway") == ["public"]  # words from different fields
+
+    # The indexed details follow a renamed interviewee and a changed one.
+    maya = db_session.get(IntervieweeRow, public.interviewee_id)
+    english = db_session.get(InterviewRow, archive["english"])
+    assert maya is not None and english is not None
+    maya.display_name = "Sita"
+    english.interviewee_id = maya.id
+    db_session.commit()
+    assert titles(visitor, "Maya") == []
+    assert sorted(titles(visitor, "Sita")) == ["english", "public"]
 
 
 def test_search_says_when_more_interviews_match_by_details(
