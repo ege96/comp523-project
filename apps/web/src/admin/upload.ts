@@ -19,13 +19,19 @@ export type RecordingMetadata = {
 export type UploadHandle = {
   /** Resolves with the new interview's id once the last byte is in. */
   done: Promise<string>;
-  /** Stops sending. The partial upload stays on the server until the worker sweeps it. */
+  /**
+   * Stops sending; nothing is reported for this upload afterwards. The partial upload stays
+   * on the server until the worker sweeps it.
+   */
   abort: () => void;
 };
 
 // The API holds one PATCH body in memory and refuses chunks over 64 MiB. Smaller chunks
 // also lose less on a dropped connection, which matters for slow links.
 const CHUNK_BYTES = 16 * 1024 * 1024;
+/** Thrown from a request that is about to go out after Stop, so it is never sent. */
+class UploadStopped extends Error {}
+
 // A flaky link gets about a minute and a half of retries before the upload reports an error.
 const RETRY_DELAYS_MS = [0, 1_000, 3_000, 5_000, 10_000, 20_000, 30_000];
 const INTERVIEW_ID_HEADER = "Upload-Interview-Id";
@@ -99,17 +105,27 @@ export function startUpload(
       removeFingerprintOnSuccess: true,
       onBeforeRequest: async (req) => {
         const token = await getToken();
+        // tus opens each request before this runs and sends it after, and aborting a request
+        // that isn't sent yet does nothing: Stop pressed meanwhile would let a chunk go out.
+        if (aborted) throw new UploadStopped();
         if (token) req.setHeader("Authorization", `Bearer ${token}`);
       },
       onAfterResponse: (_req, res) => {
         interviewId = res.getHeader(INTERVIEW_ID_HEADER) ?? interviewId;
       },
-      onProgress,
+      // A request already on its way can still report progress; after Stop, the row stays
+      // stopped.
+      onProgress: (sent, total) => {
+        if (!aborted) onProgress(sent, total);
+      },
       onSuccess: () => {
+        if (aborted) return;
         if (interviewId) resolve(interviewId);
         else reject(new Error("The archive didn't say which interview it created."));
       },
-      onError: reject,
+      onError: (error) => {
+        if (!aborted) reject(error);
+      },
     });
     const current = upload;
     void current

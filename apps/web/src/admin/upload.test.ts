@@ -102,3 +102,45 @@ it("explains refusals", () => {
   expect(refused(401, "")).toMatch(/sign-in has expired/);
   expect(uploadErrorMessage(new Error("offline"))).toMatch(/connection/);
 });
+
+it("sends nothing and reports nothing once stopped", async () => {
+  const onProgress = vi.fn();
+  let token!: (t: string) => void;
+  const handle = startUpload(
+    file,
+    { title: "T" },
+    {
+      getToken: () => new Promise((resolve) => (token = resolve)),
+      onProgress,
+    },
+  );
+  await vi.waitFor(() => {
+    expect(fake.options).toBeDefined();
+  });
+  const options = fake.options;
+  if (!options) throw new Error("no upload created");
+
+  // Stop lands while a chunk's request waits for its token: tus would still send it.
+  const headers: Record<string, string> = {};
+  const before = options.onBeforeRequest?.({
+    setHeader: (k: string, v: string) => (headers[k] = v),
+  } as never);
+  handle.abort();
+  token("tok");
+  await expect(before).rejects.toThrow();
+  expect(headers).toEqual({});
+
+  // A request already on its way finishing afterwards changes nothing.
+  options.onProgress?.(10, 20);
+  options.onError?.(new Error("aborted"));
+  options.onSuccess?.({ lastResponse: response(204, "") });
+  expect(onProgress).not.toHaveBeenCalled();
+  const settled = await Promise.race([
+    handle.done.then(
+      () => "settled",
+      () => "settled",
+    ),
+    new Promise((resolve) => setTimeout(resolve, 20, "pending")),
+  ]);
+  expect(settled).toBe("pending");
+});
