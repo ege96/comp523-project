@@ -3,6 +3,11 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Container from "@mui/material/Container";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogContentText from "@mui/material/DialogContentText";
+import DialogTitle from "@mui/material/DialogTitle";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
@@ -561,7 +566,7 @@ function CopyTimeLink({
   look: "bar" | "inline" | "float";
 }) {
   const { pathname } = useLocation();
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const [state, setState] = useState<"idle" | "copied">("idle");
   // Read out by screen readers only; the button shows the same thing.
   const [announce, setAnnounce] = useState("");
   const timer = useRef<number | undefined>(undefined);
@@ -582,7 +587,7 @@ function CopyTimeLink({
     } catch {
       // Some browsers and embedded views refuse the clipboard API (or have none, off HTTPS).
       setManual({ href, ms });
-      setState("failed");
+      setState("idle");
       setAnnounce("");
       return;
     }
@@ -638,25 +643,48 @@ function CopyTimeLink({
           {isCopied ? "Link copied" : "Copy link to this time"}
         </Button>
       </Box>
-      {state === "failed" && manual !== null ? (
-        <Box sx={{ pb: 1, pt: 0.5 }}>
-          <Typography variant="body2" color="text.secondary" role="alert" sx={{ mb: 0.5 }}>
-            Your browser didn&apos;t let the page copy. Copy the link below instead.
-          </Typography>
+      {/* A dialog rather than a note under the button: it shows the whole link, isn't pinned
+          over the transcript on phones, and comes back with the current time on each press. */}
+      <Dialog
+        open={manual !== null}
+        onClose={() => {
+          setManual(null);
+        }}
+        fullWidth
+        maxWidth="xs"
+        aria-labelledby="copy-link-title"
+        aria-describedby="copy-link-help"
+      >
+        <DialogTitle id="copy-link-title">
+          Link to {manual === null ? "" : formatClock(manual.ms)}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText id="copy-link-help" sx={{ mb: 2 }}>
+            Your browser didn&apos;t let this page copy the link. Copy it from here.
+          </DialogContentText>
           <TextField
-            // Selected as it appears, ready to copy.
+            // Selected as it appears, ready to copy; the whole link wraps into view.
             autoFocus
-            value={manual.href}
-            size="small"
+            value={manual?.href ?? ""}
             fullWidth
-            label={`Link to ${formatClock(manual.ms)}`}
+            multiline
             onFocus={(e) => {
               e.target.select();
             }}
-            slotProps={{ htmlInput: { readOnly: true } }}
+            slotProps={{ htmlInput: { readOnly: true, spellCheck: false, "aria-label": "Link" } }}
+            sx={{ "& textarea": { wordBreak: "break-all" } }}
           />
-        </Box>
-      ) : null}
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              setManual(null);
+            }}
+          >
+            Done
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Box component="span" aria-live="polite" sx={visuallyHidden}>
         {announce}
       </Box>

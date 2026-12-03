@@ -322,10 +322,15 @@ describe("interview viewer: links", () => {
       new DOMException("Write permission denied.", "NotAllowedError"),
     );
     await user.click(screen.getByRole("button", { name: "Copy link to this time" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/didn't let the page copy/);
-    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Link to 0:15" });
+    const dialog = await screen.findByRole("dialog", { name: "Link to 0:15" });
+    expect(within(dialog).getByText(/didn't let this page copy/)).toBeTruthy();
+    const field = within(dialog).getByRole<HTMLTextAreaElement>("textbox", { name: "Link" });
     expect(field.value).toBe(`${window.location.origin}/interviews/${id}?t=15000`);
     expect(document.activeElement).toBe(field);
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
   });
 
   it("goes back to the results it came from, or to all interviews", async () => {
