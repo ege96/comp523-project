@@ -577,16 +577,10 @@ function CopyTimeLink({
     const ms = at();
     const href = new URL(`${pathname}?t=${String(ms)}`, window.location.origin).href;
     window.clearTimeout(timer.current);
-    let ok: boolean;
     try {
       await navigator.clipboard.writeText(href);
-      ok = true;
     } catch {
-      // Some browsers and embedded views refuse the clipboard API (or have none, off HTTPS);
-      // the older copy command often still works.
-      ok = copyWithCommand(href);
-    }
-    if (!ok) {
+      // Some browsers and embedded views refuse the clipboard API (or have none, off HTTPS).
       setManual({ href, ms });
       setState("failed");
       setAnnounce("");
@@ -668,26 +662,6 @@ function CopyTimeLink({
       </Box>
     </Box>
   );
-}
-
-/** Copies text with the older copy command, from a field added for a moment. */
-function copyWithCommand(text: string): boolean {
-  const el = document.createElement("textarea");
-  el.value = text;
-  el.setAttribute("readonly", "");
-  el.style.position = "fixed";
-  el.style.opacity = "0";
-  document.body.append(el);
-  el.select();
-  try {
-    // Deprecated, but still the copy that works where the clipboard API is refused.
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    return document.execCommand("copy");
-  } catch {
-    return false;
-  } finally {
-    el.remove();
-  }
 }
 
 function AboutRecording({ interview }: { interview: InterviewDetail }) {

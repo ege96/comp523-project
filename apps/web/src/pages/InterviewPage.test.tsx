@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { interviewDetail, interviewSummary, segments } from "../test/fixtures";
 import { fakeAuthClient, renderApp, stubApi } from "../test/renderApp";
@@ -309,7 +309,7 @@ describe("interview viewer: links", () => {
     expect(await copyAt(16.6)).toBe(`${base}16450`);
   });
 
-  it("copies another way when the browser refuses the clipboard, else shows the link", async () => {
+  it("shows the link to copy by hand when the browser refuses the clipboard", async () => {
     const user = userEvent.setup();
     stubApi({
       [detailPath]: { body: interviewDetail },
@@ -317,32 +317,14 @@ describe("interview viewer: links", () => {
     });
     renderApp(`/interviews/${id}?t=15000`);
     await screen.findByText("Line one");
-    const href = `${window.location.origin}/interviews/${id}?t=15000`;
-    // As in some embedded browsers: the clipboard API is refused, the copy command works.
+    // As in some embedded browsers: the clipboard API is refused.
     vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(
       new DOMException("Write permission denied.", "NotAllowedError"),
     );
-    let copied = "";
-    // jsdom has no copy command; browsers do.
-    const command = vi.fn<(name: string) => boolean>(() => {
-      copied = document.querySelector("textarea")?.value ?? "";
-      return true;
-    });
-    Object.defineProperty(document, "execCommand", { value: command, configurable: true });
-    onTestFinished(() => {
-      Reflect.deleteProperty(document, "execCommand");
-    });
     await user.click(screen.getByRole("button", { name: "Copy link to this time" }));
-    expect(await screen.findByRole("button", { name: "Link copied" })).toBeTruthy();
-    expect(command).toHaveBeenCalledWith("copy");
-    expect(copied).toBe(href);
-
-    // Neither works: the link is shown, selected, to copy by hand.
-    command.mockReturnValue(false);
-    await user.click(await screen.findByRole("button", { name: /Link copied|Copy link/ }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/didn't let the page copy/);
     const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Link to 0:15" });
-    expect(field.value).toBe(href);
+    expect(field.value).toBe(`${window.location.origin}/interviews/${id}?t=15000`);
     expect(document.activeElement).toBe(field);
   });
 
