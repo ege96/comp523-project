@@ -138,13 +138,17 @@ export function InterviewPage() {
   const portrait = video && shape !== null && shape < 1;
   const lines = segments.data?.items ?? NO_SEGMENTS;
   const lineAt = (ms: number) => lines.find((s) => ms >= s.start_ms && ms < s.end_ms);
-  // The line a shared link opens at: the one playing, else the one the page opened at.
-  const hereLine = playing
-    ? lines.find((s) => s.seq === playing.seq)
-    : t === undefined
-      ? undefined
-      : lineAt(t);
-  const linkMs = hereLine?.start_ms ?? playing?.ms ?? t ?? 0;
+  // Where a shared link opens: the recording's own position when the button is pressed (it
+  // has always just been read, so a seek a moment ago counts), in whole seconds but never
+  // before the start of the line playing, so the link opens on that line.
+  const linkMs = () => {
+    const el = player.current;
+    const ms =
+      el && el.readyState > HTMLMediaElement.HAVE_NOTHING
+        ? Math.round(el.currentTime * 1000)
+        : (playing?.ms ?? t ?? 0);
+    return Math.max(Math.floor(ms / 1000) * 1000, lineAt(ms)?.start_ms ?? 0);
+  };
 
   return (
     <Container maxWidth="xl" sx={{ pt: { xs: 2, md: 4 } }}>
@@ -247,10 +251,10 @@ export function InterviewPage() {
                 setMediaFailed(false);
               }}
             />
-            {pinned ? <CopyTimeLink ms={linkMs} look="bar" /> : null}
+            {pinned ? <CopyTimeLink at={linkMs} look="bar" /> : null}
           </Box>
           {pinned ? null : (
-            <CopyTimeLink ms={linkMs} look={video && !wide && !playerInView ? "float" : "inline"} />
+            <CopyTimeLink at={linkMs} look={video && !wide && !playerInView ? "float" : "inline"} />
           )}
           <Box sx={{ mt: { xs: 3, md: 4 }, mb: { xs: 4, md: 0 } }}>
             <AboutRecording interview={interview.data} />
@@ -396,11 +400,14 @@ function Player({
     src,
     controls: true,
     preload: "metadata",
-    // While playing (loading the media also fires a time update, at 0), and after any seek,
+    // While playing (loading the media also fires a time update, at 0), and on any seek,
     // so moving the playhead while paused moves the marker too.
     onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => {
       if (!e.currentTarget.paused) report(e);
     },
+    // From the moment a seek starts, not when its data arrives, so the marker (and a link
+    // copied meanwhile) follow the playhead at once.
+    onSeeking: report,
     onSeeked: report,
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
       const el = e.currentTarget;
@@ -545,7 +552,14 @@ const COPIED_MS = 2000;
  * "float": a small button at the bottom of a phone screen, once the video is scrolled away.
  * The button itself says when the link is copied, then goes back, so no note lingers.
  */
-function CopyTimeLink({ ms, look }: { ms: number; look: "bar" | "inline" | "float" }) {
+function CopyTimeLink({
+  at,
+  look,
+}: {
+  /** The time to link to, read when the button is pressed. */
+  at: () => number;
+  look: "bar" | "inline" | "float";
+}) {
   const { pathname } = useLocation();
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   // Read out by screen readers only; the button shows the same thing.
@@ -557,22 +571,35 @@ function CopyTimeLink({ ms, look }: { ms: number; look: "bar" | "inline" | "floa
     },
     [],
   );
+  // Shown, selected, when the browser won't let the page copy, so it can be copied by hand.
+  const [manual, setManual] = useState<{ href: string; ms: number } | null>(null);
   const copy = async () => {
-    const url = new URL(`${pathname}?t=${String(ms)}`, window.location.origin);
+    const ms = at();
+    const href = new URL(`${pathname}?t=${String(ms)}`, window.location.origin).href;
     window.clearTimeout(timer.current);
+    let ok: boolean;
     try {
-      await navigator.clipboard.writeText(url.href);
-      setState("copied");
-      setAnnounce(`Link to ${formatClock(ms)} copied`);
-      timer.current = window.setTimeout(() => {
-        setState("idle");
-      }, COPIED_MS);
+      await navigator.clipboard.writeText(href);
+      ok = true;
     } catch {
+      // Some browsers and embedded views refuse the clipboard API (or have none, off HTTPS);
+      // the older copy command often still works.
+      ok = copyWithCommand(href);
+    }
+    if (!ok) {
+      setManual({ href, ms });
       setState("failed");
       setAnnounce("");
+      return;
     }
+    setManual(null);
+    setState("copied");
+    setAnnounce(`Link to ${formatClock(ms)} copied`);
+    timer.current = window.setTimeout(() => {
+      setState("idle");
+    }, COPIED_MS);
   };
-  const copied = state === "copied";
+  const isCopied = state === "copied";
   return (
     <Box
       sx={[
@@ -608,25 +635,59 @@ function CopyTimeLink({ ms, look }: { ms: number; look: "bar" | "inline" | "floa
       >
         <Button
           size="small"
-          startIcon={copied ? <CheckIcon aria-hidden /> : <LinkIcon aria-hidden />}
+          startIcon={isCopied ? <CheckIcon aria-hidden /> : <LinkIcon aria-hidden />}
           onClick={() => {
             void copy();
           }}
           sx={look === "float" ? { borderRadius: 999 } : undefined}
         >
-          {copied ? "Link copied" : "Copy link to this time"}
+          {isCopied ? "Link copied" : "Copy link to this time"}
         </Button>
-        {state === "failed" ? (
-          <Typography variant="body2" color="text.secondary" role="alert" sx={{ px: 1 }}>
-            The link couldn&apos;t be copied. Copy it from the address bar.
-          </Typography>
-        ) : null}
       </Box>
+      {state === "failed" && manual !== null ? (
+        <Box sx={{ pb: 1, pt: 0.5 }}>
+          <Typography variant="body2" color="text.secondary" role="alert" sx={{ mb: 0.5 }}>
+            Your browser didn&apos;t let the page copy. Copy the link below instead.
+          </Typography>
+          <TextField
+            // Selected as it appears, ready to copy.
+            autoFocus
+            value={manual.href}
+            size="small"
+            fullWidth
+            label={`Link to ${formatClock(manual.ms)}`}
+            onFocus={(e) => {
+              e.target.select();
+            }}
+            slotProps={{ htmlInput: { readOnly: true } }}
+          />
+        </Box>
+      ) : null}
       <Box component="span" aria-live="polite" sx={visuallyHidden}>
         {announce}
       </Box>
     </Box>
   );
+}
+
+/** Copies text with the older copy command, from a field added for a moment. */
+function copyWithCommand(text: string): boolean {
+  const el = document.createElement("textarea");
+  el.value = text;
+  el.setAttribute("readonly", "");
+  el.style.position = "fixed";
+  el.style.opacity = "0";
+  document.body.append(el);
+  el.select();
+  try {
+    // Deprecated, but still the copy that works where the clipboard API is refused.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  } finally {
+    el.remove();
+  }
 }
 
 function AboutRecording({ interview }: { interview: InterviewDetail }) {

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { interviewDetail, interviewSummary, segments } from "../test/fixtures";
 import { fakeAuthClient, renderApp, stubApi } from "../test/renderApp";
@@ -267,18 +267,83 @@ describe("interview viewer: links", () => {
     await screen.findByText("Line one");
     const write = vi.spyOn(navigator.clipboard, "writeText");
     await user.click(screen.getByRole("button", { name: "Copy link to this time" }));
-    expect(write).toHaveBeenCalledWith(`${window.location.origin}/interviews/${id}?t=10000`);
+    expect(write).toHaveBeenCalledWith(`${window.location.origin}/interviews/${id}?t=15000`);
     // The button says so itself, and screen readers hear which time was copied.
     expect(await screen.findByRole("button", { name: "Link copied" })).toBeTruthy();
-    expect(screen.getByText("Link to 0:10 copied")).toBeTruthy();
+    expect(screen.getByText("Link to 0:15 copied")).toBeTruthy();
     // Then it reads as before, so no note lingers.
     expect(
       await screen.findByRole("button", { name: "Copy link to this time" }, { timeout: 3000 }),
     ).toBeTruthy();
+  });
 
-    write.mockRejectedValueOnce(new Error("denied"));
+  it("links to where the recording is when pressed, even right after a seek", async () => {
+    const user = userEvent.setup();
+    stubApi({
+      [detailPath]: { body: interviewDetail },
+      [segmentsPath]: {
+        body: {
+          items: [
+            line(0, "Line zero", null, { start_ms: 0, end_ms: 16_450 }),
+            line(1, "Line one", null, { start_ms: 16_450, end_ms: 36_050 }),
+          ],
+        },
+      },
+    });
+    renderApp(`/interviews/${id}`);
+    await screen.findByText("Line one");
+    const write = vi.spyOn(navigator.clipboard, "writeText");
+    const el = audio();
+    Object.defineProperty(el, "readyState", { value: HTMLMediaElement.HAVE_METADATA });
+    const copyAt = async (seconds: number) => {
+      // Moved while paused, with no media event yet: the button reads the player itself.
+      el.currentTime = seconds;
+      await user.click(screen.getByRole("button", { name: /Copy link|Link copied/ }));
+      return write.mock.lastCall?.[0];
+    };
+    const base = `${window.location.origin}/interviews/${id}?t=`;
+    // Whole seconds, in the middle of a line: not that line's start.
+    expect(await copyAt(30.7)).toBe(`${base}30000`);
+    expect(await copyAt(5.2)).toBe(`${base}5000`);
+    // Rounding down never falls back into the line before.
+    expect(await copyAt(16.6)).toBe(`${base}16450`);
+  });
+
+  it("copies another way when the browser refuses the clipboard, else shows the link", async () => {
+    const user = userEvent.setup();
+    stubApi({
+      [detailPath]: { body: interviewDetail },
+      [segmentsPath]: { body: { items: [line(0, "Line zero", null), line(1, "Line one", null)] } },
+    });
+    renderApp(`/interviews/${id}?t=15000`);
+    await screen.findByText("Line one");
+    const href = `${window.location.origin}/interviews/${id}?t=15000`;
+    // As in some embedded browsers: the clipboard API is refused, the copy command works.
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new DOMException("Write permission denied.", "NotAllowedError"),
+    );
+    let copied = "";
+    // jsdom has no copy command; browsers do.
+    const command = vi.fn<(name: string) => boolean>(() => {
+      copied = document.querySelector("textarea")?.value ?? "";
+      return true;
+    });
+    Object.defineProperty(document, "execCommand", { value: command, configurable: true });
+    onTestFinished(() => {
+      Reflect.deleteProperty(document, "execCommand");
+    });
     await user.click(screen.getByRole("button", { name: "Copy link to this time" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/couldn't be copied/);
+    expect(await screen.findByRole("button", { name: "Link copied" })).toBeTruthy();
+    expect(command).toHaveBeenCalledWith("copy");
+    expect(copied).toBe(href);
+
+    // Neither works: the link is shown, selected, to copy by hand.
+    command.mockReturnValue(false);
+    await user.click(await screen.findByRole("button", { name: /Link copied|Copy link/ }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/didn't let the page copy/);
+    const field = screen.getByRole<HTMLInputElement>("textbox", { name: "Link to 0:15" });
+    expect(field.value).toBe(href);
+    expect(document.activeElement).toBe(field);
   });
 
   it("goes back to the results it came from, or to all interviews", async () => {
