@@ -3,6 +3,11 @@ import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import ButtonBase from "@mui/material/ButtonBase";
 import Container from "@mui/material/Container";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogContentText from "@mui/material/DialogContentText";
+import DialogTitle from "@mui/material/DialogTitle";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Tab from "@mui/material/Tab";
@@ -154,13 +159,17 @@ export function InterviewPage() {
   const portrait = video && shape !== null && shape < 1;
   const lines = segments.data?.items ?? NO_SEGMENTS;
   const lineAt = (ms: number) => lines.find((s) => ms >= s.start_ms && ms < s.end_ms);
-  // The line a shared link opens at: the one playing, else the one the page opened at.
-  const hereLine = playing
-    ? lines.find((s) => s.seq === playing.seq)
-    : t === undefined
-      ? undefined
-      : lineAt(t);
-  const linkMs = hereLine?.start_ms ?? playing?.ms ?? t ?? 0;
+  // Where a shared link opens: the recording's own position when the button is pressed (it
+  // has always just been read, so a seek a moment ago counts), in whole seconds but never
+  // before the start of the line playing, so the link opens on that line.
+  const linkMs = () => {
+    const el = player.current;
+    const ms =
+      el && el.readyState > HTMLMediaElement.HAVE_NOTHING
+        ? Math.round(el.currentTime * 1000)
+        : (playing?.ms ?? t ?? 0);
+    return Math.max(Math.floor(ms / 1000) * 1000, lineAt(ms)?.start_ms ?? 0);
+  };
 
   return (
     <Container maxWidth="xl" sx={{ pt: { xs: 2, md: 4 } }}>
@@ -256,10 +265,10 @@ export function InterviewPage() {
                 setMediaFailed(false);
               }}
             />
-            {pinned ? <CopyTimeLink ms={linkMs} look="bar" /> : null}
+            {pinned ? <CopyTimeLink at={linkMs} look="bar" /> : null}
           </Box>
           {pinned ? null : (
-            <CopyTimeLink ms={linkMs} look={video && !wide && !playerInView ? "float" : "inline"} />
+            <CopyTimeLink at={linkMs} look={video && !wide && !playerInView ? "float" : "inline"} />
           )}
           <Box sx={{ mt: { xs: 3, md: 4 }, mb: { xs: 4, md: 0 } }}>
             <AboutRecording interview={interview.data} />
@@ -405,11 +414,14 @@ function Player({
     src,
     controls: true,
     preload: "metadata",
-    // While playing (loading the media also fires a time update, at 0), and after any seek,
+    // While playing (loading the media also fires a time update, at 0), and on any seek,
     // so moving the playhead while paused moves the marker too.
     onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => {
       if (!e.currentTarget.paused) report(e);
     },
+    // From the moment a seek starts, not when its data arrives, so the marker (and a link
+    // copied meanwhile) follow the playhead at once.
+    onSeeking: report,
     onSeeked: report,
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
       const el = e.currentTarget;
@@ -554,9 +566,16 @@ const COPIED_MS = 2000;
  * "float": a small button at the bottom of a phone screen, once the video is scrolled away.
  * The button itself says when the link is copied, then goes back, so no note lingers.
  */
-function CopyTimeLink({ ms, look }: { ms: number; look: "bar" | "inline" | "float" }) {
+function CopyTimeLink({
+  at,
+  look,
+}: {
+  /** The time to link to, read when the button is pressed. */
+  at: () => number;
+  look: "bar" | "inline" | "float";
+}) {
   const { pathname } = useLocation();
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const [state, setState] = useState<"idle" | "copied">("idle");
   // Read out by screen readers only; the button shows the same thing.
   const [announce, setAnnounce] = useState("");
   const timer = useRef<number | undefined>(undefined);
@@ -566,22 +585,29 @@ function CopyTimeLink({ ms, look }: { ms: number; look: "bar" | "inline" | "floa
     },
     [],
   );
+  // Shown, selected, when the browser won't let the page copy, so it can be copied by hand.
+  const [manual, setManual] = useState<{ href: string; ms: number } | null>(null);
   const copy = async () => {
-    const url = new URL(`${pathname}?t=${String(ms)}`, window.location.origin);
+    const ms = at();
+    const href = new URL(`${pathname}?t=${String(ms)}`, window.location.origin).href;
     window.clearTimeout(timer.current);
     try {
-      await navigator.clipboard.writeText(url.href);
-      setState("copied");
-      setAnnounce(`Link to ${formatClock(ms)} copied`);
-      timer.current = window.setTimeout(() => {
-        setState("idle");
-      }, COPIED_MS);
+      await navigator.clipboard.writeText(href);
     } catch {
-      setState("failed");
+      // Some browsers and embedded views refuse the clipboard API (or have none, off HTTPS).
+      setManual({ href, ms });
+      setState("idle");
       setAnnounce("");
+      return;
     }
+    setManual(null);
+    setState("copied");
+    setAnnounce(`Link to ${formatClock(ms)} copied`);
+    timer.current = window.setTimeout(() => {
+      setState("idle");
+    }, COPIED_MS);
   };
-  const copied = state === "copied";
+  const isCopied = state === "copied";
   return (
     <Box
       sx={[
@@ -617,20 +643,57 @@ function CopyTimeLink({ ms, look }: { ms: number; look: "bar" | "inline" | "floa
       >
         <Button
           size="small"
-          startIcon={copied ? <CheckIcon aria-hidden /> : <LinkIcon aria-hidden />}
+          startIcon={isCopied ? <CheckIcon aria-hidden /> : <LinkIcon aria-hidden />}
           onClick={() => {
             void copy();
           }}
           sx={look === "float" ? { borderRadius: 999 } : undefined}
         >
-          {copied ? "Link copied" : "Copy link to this time"}
+          {isCopied ? "Link copied" : "Copy link to this time"}
         </Button>
-        {state === "failed" ? (
-          <Typography variant="body2" color="text.secondary" role="alert" sx={{ px: 1 }}>
-            The link couldn&apos;t be copied. Copy it from the address bar.
-          </Typography>
-        ) : null}
       </Box>
+      {/* A dialog rather than a note under the button: it shows the whole link, isn't pinned
+          over the transcript on phones, and comes back with the current time on each press. */}
+      <Dialog
+        open={manual !== null}
+        onClose={() => {
+          setManual(null);
+        }}
+        fullWidth
+        maxWidth="xs"
+        aria-labelledby="copy-link-title"
+        aria-describedby="copy-link-help"
+      >
+        <DialogTitle id="copy-link-title">
+          Link to {manual === null ? "" : formatClock(manual.ms)}
+        </DialogTitle>
+        <DialogContent>
+          <DialogContentText id="copy-link-help" sx={{ mb: 2 }}>
+            Your browser didn&apos;t let this page copy the link. Copy it from here.
+          </DialogContentText>
+          <TextField
+            // Selected as it appears, ready to copy; the whole link wraps into view.
+            autoFocus
+            value={manual?.href ?? ""}
+            fullWidth
+            multiline
+            onFocus={(e) => {
+              e.target.select();
+            }}
+            slotProps={{ htmlInput: { readOnly: true, spellCheck: false, "aria-label": "Link" } }}
+            sx={{ "& textarea": { wordBreak: "break-all" } }}
+          />
+        </DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              setManual(null);
+            }}
+          >
+            Done
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Box component="span" aria-live="polite" sx={visuallyHidden}>
         {announce}
       </Box>
