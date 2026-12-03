@@ -120,6 +120,13 @@ export function UploadCard() {
       // The form keeps the options it was made with, so read the statuses as they are now.
       const pending = value.rows.filter((r) => isPending(statusRef.current[r.key]));
       if (pending.length === 0) return;
+      // A stopped row's bar carries on from where it stopped, not from zero.
+      const from = Object.fromEntries(
+        pending.map((r) => {
+          const was = statusRef.current[r.key];
+          return [r.key, was?.phase === "stopped" ? was.sent : 0];
+        }),
+      );
       stopped.current = false;
       setRunning(true);
       setStatus((s) => ({
@@ -131,7 +138,7 @@ export function UploadCard() {
           setRow(row.key, { phase: "ready" });
           continue;
         }
-        await sendOne(row);
+        await sendOne(row, from[row.key] ?? 0);
       }
       current.current = null;
       setRunning(false);
@@ -139,8 +146,8 @@ export function UploadCard() {
     },
   });
 
-  async function sendOne(row: QueueRow) {
-    setRow(row.key, { phase: "uploading", sent: 0 });
+  async function sendOne(row: QueueRow, from: number) {
+    setRow(row.key, { phase: "uploading", sent: from });
     handles.current.get(row.key)?.abort();
     const handle = startUpload(row.file, metadataOf(row), {
       getToken: viewer.getToken,
@@ -287,56 +294,59 @@ export function UploadCard() {
             )}
           </form.Field>
 
-          {foldable ? (
-            <Button
-              size="small"
-              onClick={() => {
-                setOpen((o) => ({ ...o, [row.key]: !(o[row.key] ?? false) }));
-              }}
-              aria-expanded={isOpen}
-              aria-controls={detailsId}
-              sx={{ alignSelf: "flex-start" }}
-            >
-              {isOpen ? "Hide other details" : "Interviewee, language and date"}
-            </Button>
-          ) : null}
-          <Collapse in={isOpen} id={detailsId} unmountOnExit={false}>
-            <Stack spacing={2.5}>
-              <form.Field name={rowField(index, "interviewee")}>
-                {(field) => (
-                  <IntervieweeField
-                    value={field.state.value}
-                    options={interviewees}
-                    disabled={detailsLocked}
-                    onChange={field.handleChange}
-                  />
-                )}
-              </form.Field>
-              <form.Field name={rowField(index, "language")}>
-                {(field) => (
-                  <LanguageField
-                    value={field.state.value}
-                    disabled={detailsLocked}
-                    onChange={field.handleChange}
-                  />
-                )}
-              </form.Field>
-              <form.Field
-                name={rowField(index, "recordedOn")}
-                validators={{ onChange: ({ value }) => datePartsError(value) }}
+          {/* One box: a folded Collapse would still take the Stack's spacing. */}
+          <Box>
+            {foldable ? (
+              <Button
+                size="small"
+                onClick={() => {
+                  setOpen((o) => ({ ...o, [row.key]: !(o[row.key] ?? false) }));
+                }}
+                aria-expanded={isOpen}
+                aria-controls={detailsId}
+                sx={{ ml: -2 }}
               >
-                {(field) => (
-                  <RecordedOnField
-                    value={field.state.value}
-                    onChange={field.handleChange}
-                    onBlur={field.handleBlur}
-                    error={shownError(field.state.meta)}
-                    disabled={detailsLocked}
-                  />
-                )}
-              </form.Field>
-            </Stack>
-          </Collapse>
+                {isOpen ? "Hide other details" : "Interviewee, language and date"}
+              </Button>
+            ) : null}
+            <Collapse in={isOpen} id={detailsId} unmountOnExit={false}>
+              <Stack spacing={2.5} sx={{ pt: foldable ? 2 : 0 }}>
+                <form.Field name={rowField(index, "interviewee")}>
+                  {(field) => (
+                    <IntervieweeField
+                      value={field.state.value}
+                      options={interviewees}
+                      disabled={detailsLocked}
+                      onChange={field.handleChange}
+                    />
+                  )}
+                </form.Field>
+                <form.Field name={rowField(index, "language")}>
+                  {(field) => (
+                    <LanguageField
+                      value={field.state.value}
+                      disabled={detailsLocked}
+                      onChange={field.handleChange}
+                    />
+                  )}
+                </form.Field>
+                <form.Field
+                  name={rowField(index, "recordedOn")}
+                  validators={{ onChange: ({ value }) => datePartsError(value) }}
+                >
+                  {(field) => (
+                    <RecordedOnField
+                      value={field.state.value}
+                      onChange={field.handleChange}
+                      onBlur={field.handleBlur}
+                      error={shownError(field.state.meta)}
+                      disabled={detailsLocked}
+                    />
+                  )}
+                </form.Field>
+              </Stack>
+            </Collapse>
+          </Box>
 
           <RowProgress
             row={row}
@@ -424,17 +434,18 @@ export function UploadCard() {
                   )
                 ) : null}
 
-                <Stack
-                  direction={{ xs: "column", sm: "row" }}
-                  spacing={2}
-                  sx={{ alignItems: { sm: "center" }, justifyContent: "space-between" }}
-                >
+                <Stack spacing={1.5}>
                   <Typography variant="body2" color="text.secondary">
                     {running
                       ? "Keep this page open. If the connection drops, each upload carries on from where it stopped."
                       : "They stay Private until you publish them. Transcripts are made automatically once each upload finishes."}
                   </Typography>
-                  <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    useFlexGap
+                    sx={{ flexWrap: "wrap", justifyContent: "flex-end" }}
+                  >
                     {finished > 0 && !running ? (
                       <Button onClick={clearFinished}>Clear finished</Button>
                     ) : null}
@@ -445,8 +456,9 @@ export function UploadCard() {
                       </Button>
                     ) : (
                       <Button key="submit" type="submit" variant="contained" disabled={justStopped}>
-                        {(resuming ? "Resume" : "Upload") +
-                          (pending > 1 ? ` ${String(pending)} recordings` : "")}
+                        {resuming
+                          ? `Resume${pending > 1 ? ` ${String(pending)} uploads` : ""}`
+                          : `Upload${pending > 1 ? ` ${String(pending)} recordings` : ""}`}
                       </Button>
                     )}
                   </Stack>
@@ -479,35 +491,35 @@ function RowProgress({
           Waiting to upload
         </Typography>
       );
-    case "uploading": {
+    case "uploading":
+    case "stopped": {
       const total = row.file.size;
       const percent = total > 0 ? Math.floor((status.sent / total) * 100) : 0;
+      const stopped = status.phase === "stopped";
       return (
         <Stack spacing={1}>
           <Stack direction="row" spacing={2} sx={{ justifyContent: "space-between" }}>
             <Typography variant="body2">
-              Uploading · {formatBytes(status.sent)} of {formatBytes(total)}
+              {stopped ? "Stopped" : "Uploading"} · {formatBytes(status.sent)} of{" "}
+              {formatBytes(total)}
             </Typography>
-            <Typography variant="body2" color="primary">
+            <Typography variant="body2" color={stopped ? "text.secondary" : "primary"}>
               {percent}%
             </Typography>
           </Stack>
           <LinearProgress
             variant="determinate"
             value={percent}
+            color={stopped ? "inherit" : "primary"}
             aria-label={`Upload progress of ${row.file.name}`}
+            sx={stopped ? { color: "text.disabled" } : undefined}
           />
+          {stopped ? (
+            <Typography variant="caption" color="text.secondary">
+              Resume carries on from here. Remove discards what was sent.
+            </Typography>
+          ) : null}
         </Stack>
-      );
-    }
-    case "stopped": {
-      const total = row.file.size;
-      const percent = total > 0 ? Math.floor((status.sent / total) * 100) : 0;
-      return (
-        <Typography variant="body2" color="text.secondary">
-          Stopped at {percent}% · {formatBytes(status.sent)} of {formatBytes(total)}. Resume carries
-          on from here; Remove discards what was sent.
-        </Typography>
       );
     }
     case "done":
@@ -559,6 +571,7 @@ function SharedDetailsBar({
         }}
         aria-expanded={shown}
         disabled={disabled}
+        sx={{ ml: -2 }}
       >
         Same details for all recordings
       </Button>
