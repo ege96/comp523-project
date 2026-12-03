@@ -4,11 +4,7 @@ import type { ReactNode } from "react";
 import { englishText } from "../captions";
 import { tokens } from "../theme";
 
-/**
- * A line as a bilingual pair, original above English, like a Kathmandu street sign. Either
- * half can be missing: an English interview has no translation, and Nepal Bhasa often doesn't.
- * `lang` on the original lets the browser and screen readers treat it as that language.
- */
+/** A line as a bilingual pair, original above English. Either half can be missing. */
 export function LinePair({
   original,
   english,

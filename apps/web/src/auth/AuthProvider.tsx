@@ -6,8 +6,7 @@ import { FIREBASE_CONFIG } from "../config";
 import type { AuthClient, AuthUser } from "./authClient";
 import { AuthContext, type AuthContextValue, type AuthState } from "./useAuth";
 
-// Set while someone is signed in, so a later visit knows to load Firebase straight away.
-// Visitors who never signed in on this browser never download Firebase.
+// Set while someone is signed in, so a later visit loads Firebase straight away.
 const HINT_KEY = "swayambhu.auth.v1";
 
 function readHint(): boolean {
@@ -90,15 +89,19 @@ export function AuthProvider({
     staleTime: 5 * 60_000,
   });
 
-  const state: AuthState =
-    session.status === "signedIn"
-      ? {
-          status: "signedIn",
-          email: session.user.email,
-          emailVerified: session.user.emailVerified,
-          role: roleQuery.isError ? "error" : (roleQuery.data ?? "checking"),
-        }
-      : session;
+  const role = roleQuery.isError ? "error" : (roleQuery.data ?? "checking");
+  const state: AuthState = useMemo(
+    () =>
+      session.status === "signedIn"
+        ? {
+            status: "signedIn",
+            email: session.user.email,
+            emailVerified: session.user.emailVerified,
+            role,
+          }
+        : session,
+    [session, role],
+  );
 
   const viewer = useMemo(
     () => ({
@@ -109,21 +112,23 @@ export function AuthProvider({
     [user, session.status],
   );
 
-  const withClient = (action: (c: AuthClient) => Promise<void>) =>
-    client ? action(client) : Promise.reject(new Error("Sign-in isn't ready"));
-
-  const value: AuthContextValue = {
-    state,
-    viewer,
-    connect,
-    canSignIn: client !== null,
-    signInWithGoogle: () => withClient((c) => c.signInWithGoogle()),
-    signInWithPassword: (email, password) =>
-      withClient((c) => c.signInWithPassword(email, password)),
-    sendPasswordReset: (email) => withClient((c) => c.sendPasswordReset(email)),
-    sendEmailVerification: () => withClient((c) => c.sendEmailVerification()),
-    signOut: () => (client ? client.signOut() : Promise.resolve()),
-  };
+  // Memoized: every page reads this context, so a new object would re-render them all.
+  const value: AuthContextValue = useMemo(() => {
+    const withClient = (action: (c: AuthClient) => Promise<void>) =>
+      client ? action(client) : Promise.reject(new Error("Sign-in isn't ready"));
+    return {
+      state,
+      viewer,
+      connect,
+      canSignIn: client !== null,
+      signInWithGoogle: () => withClient((c) => c.signInWithGoogle()),
+      signInWithPassword: (email, password) =>
+        withClient((c) => c.signInWithPassword(email, password)),
+      sendPasswordReset: (email) => withClient((c) => c.sendPasswordReset(email)),
+      sendEmailVerification: () => withClient((c) => c.sendEmailVerification()),
+      signOut: () => (client ? client.signOut() : Promise.resolve()),
+    };
+  }, [state, viewer, connect, client]);
 
   return <AuthContext value={value}>{children}</AuthContext>;
 }

@@ -51,22 +51,16 @@ class Settings(ProviderSettings):
     search_excerpt_ms: int = 30_000
     # Largest recording an admin may upload, bounded to protect media storage.
     max_upload_bytes: int = 10 * 1024**3
-    # Largest Content-Length a tus PATCH may declare. The body is streamed to disk, not held
-    # in memory; the cap keeps each request short enough to finish within proxy timeouts
-    # and to hold the upload's lock only briefly. Clients send smaller chunks (tus-js-client
-    # `chunkSize`).
+    # Largest Content-Length a tus PATCH may declare, so each request finishes within proxy
+    # timeouts and holds the upload's lock only briefly.
     upload_chunk_max_bytes: int = 64 * 1024**2
-    # Space a new upload must leave free on the media volume, so the worker still has room
-    # for the recording's playback copy. An upload that would leave less is refused.
+    # Space a new upload must leave free, so the worker has room for the playback copy.
     upload_free_space_margin_bytes: int = 1024**3
-    # How long an unfinished upload can be resumed before it is deleted. Keep the worker's
-    # UPLOAD_RETENTION_DAYS the same: the worker does the deleting.
+    # How long an unfinished upload can be resumed. Match the worker's UPLOAD_RETENTION_DAYS.
     upload_retention_days: int = 3
-    # After an admin edits a line's original text, wait this long after their last edit
-    # before re-translating the edited lines, so a burst of edits is one translation batch.
+    # Delay after the last edit to an original before re-translating, so edits batch up.
     retranslate_delay_seconds: int = 300
-    # Longest a live-updates stream stays open before the page reconnects, which re-checks the
-    # sign-in and keeps redeploys from waiting on open streams.
+    # Longest a live-updates stream stays open; reconnecting re-checks the sign-in.
     live_stream_max_seconds: int = 600
 
 

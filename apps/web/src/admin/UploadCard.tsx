@@ -39,7 +39,7 @@ import {
 } from "./uploadQueue";
 
 const LEAVE_WARNING = "Leave this page? The upload will stop.";
-// After Stop, Resume appears where Stop was. A second click meant for Stop shouldn't press it.
+// Resume appears where Stop was; a double click on Stop mustn't resume.
 const RESUME_DELAY_MS = 1000;
 const FILE_ERROR_ID = "upload-file-error";
 
@@ -48,7 +48,6 @@ type Skipped = { notMedia: string[]; duplicates: string[] };
 /** Thrown into a waiting upload when the admin presses Stop: tus's abort never settles it. */
 class Stopped extends Error {}
 
-/** The form field of one row's detail. */
 function rowField<K extends keyof QueueRow>(index: number, key: K) {
   return `rows[${String(index)}].${key}` as `rows[${number}].${K}`;
 }
@@ -84,7 +83,7 @@ export function UploadCard() {
   const [skipped, setSkipped] = useState<Skipped | null>(null);
   const [running, setRunning] = useState(false);
   const [justStopped, setJustStopped] = useState(false);
-  // Each row's latest upload, so removing a stopped row can delete its partial upload.
+  // Latest upload per row, so removing a stopped row can delete its partial upload.
   const handles = useRef(new Map<string, UploadHandle>());
   const current = useRef<{ handle: UploadHandle; stop: () => void } | null>(null);
   const stopped = useRef(false);
@@ -99,16 +98,13 @@ export function UploadCard() {
     setStatus((s) => ({ ...s, [key]: next }));
   };
 
-  // Leaving the page stops the upload, so ask first, whether the admin closes the tab or follows
-  // a link in the app. Changing tabs or pages of the list stays on this page, so it isn't asked.
-  // An upload resumes if the same file is added again with the same details.
+  // Leaving the page stops the upload, so ask first. Switching tabs of the list stays here.
   useBlocker({
     shouldBlockFn: ({ current: here, next }) =>
       here.pathname !== next.pathname && !window.confirm(LEAVE_WARNING),
     enableBeforeUnload: running,
     disabled: !running,
   });
-  // Leaving after saying yes stops the upload, as the question says.
   useEffect(
     () => () => {
       stopped.current = true;
@@ -442,8 +438,7 @@ export function UploadCard() {
                     {finished > 0 && !running ? (
                       <Button onClick={clearFinished}>Clear finished</Button>
                     ) : null}
-                    {/* Separate keys: reusing Stop's element for the submit button would turn
-                        the Stop click into a submit and start the upload again. */}
+                    {/* Own keys: a reused element would turn into a submit button mid-click. */}
                     {running ? (
                       <Button key="stop" onClick={stop} disabled={justStopped}>
                         {justStopped ? "Stopping" : "Stop"}

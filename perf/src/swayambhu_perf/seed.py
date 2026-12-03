@@ -8,13 +8,10 @@ It writes interviews, lines, search chunks and embeddings straight into Postgres
 without the worker, so even the 30x archive is ready in minutes. Every run with the same
 arguments writes the same data (fixed random seed).
 
-The data is placeholder text from fixed and made-up word lists, not archive content: two
-thirds of the interviews are "Nepali" (Devanagari placeholder words with English placeholder
-translations), the rest English. Half are Public, so visibility filtering is part of every
-search. Lines are 2 s long and grouped by the worker's own chunker. Embeddings are random unit
-vectors named after the configured embedder (`EMBEDDING_PROVIDER=fake
-EMBEDDING_DIMENSIONS=384` matches e5-small's size), so the API's semantic search compares
-against them.
+The data is placeholder text: two thirds "Nepali" (Devanagari placeholder words with English
+placeholder translations), the rest English, half of it Public. Lines are 2 s long and chunked
+by the worker's chunker. Embeddings are random unit vectors under the configured embedder's
+name (`EMBEDDING_PROVIDER=fake EMBEDDING_DIMENSIONS=384` matches e5-small).
 
 `--corpus DIR` loads real text and e5-small vectors made by `swayambhu_perf.corpus`
 instead (`--vectors N` keeps the first interviews up to about N vectors). Run it, and the

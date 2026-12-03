@@ -5,10 +5,7 @@ import { Navigate, Outlet } from "@tanstack/react-router";
 import { useLiveAdminUpdates } from "../admin/live";
 import { useAuth } from "../auth/useAuth";
 
-/**
- * Shows admin pages to admins only, and sends everyone else to sign-in, which explains why.
- * Only for the UI: nothing private depends on it, since the API checks every admin request.
- */
+/** Admin pages for admins only; the API checks every admin request regardless. */
 export function AdminGate() {
   const { state } = useAuth();
   if (state.status === "loading" || (state.status === "signedIn" && state.role === "checking")) {

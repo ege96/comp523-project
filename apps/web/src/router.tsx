@@ -14,15 +14,13 @@ import { HomePage } from "./pages/HomePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { trackSearchOrigins } from "./searchOrigin";
 
-// Only the home page is in the main bundle; the rest load on demand, and `defaultPreload:
-// "intent"` fetches a page's code when the pointer rests on a link to it.
+// Only the home page is in the main bundle; others load on demand, preloaded on link hover.
 
 const rootRoute = createRootRoute({ component: AppShell, notFoundComponent: NotFoundPage });
 
 const homeRoute = createRoute({ getParentRoute: () => rootRoute, path: "/", component: HomePage });
 
-// Filters live in the URL, so a filtered page can be shared and survives a reload.
-// A malformed value is dropped rather than failing the page.
+// Filters live in the URL so they can be shared; a malformed value is dropped.
 const filterSearch = z.object({
   language: z.string().min(1).optional().catch(undefined),
   interviewee: z

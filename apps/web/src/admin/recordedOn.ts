@@ -23,7 +23,7 @@ export function partsFromText(text: string): DateParts {
   return { year, month: month && String(Number(month)), day: day && String(Number(day)) };
 }
 
-// Serialize the known date parts. An empty string represents an unset form field.
+/** The known date parts as YYYY, YYYY-MM or YYYY-MM-DD; "" when unset. */
 export function partsToText({ year, month, day }: DateParts): string {
   const y = year.trim();
   if (!y) return "";

@@ -7,12 +7,9 @@ import { useAuth } from "../auth/useAuth";
 import { API_BASE_URL } from "../config";
 
 /**
- * Live admin pages: the API streams "this interview changed" (Server-Sent Events) and the
- * pages re-read what changed through the normal routes. Nothing private travels on the stream.
- *
- * Read with fetch rather than the browser's EventSource, which can't send the sign-in token
- * in a header (putting it in the URL would leak it into logs). While the stream is down, the
- * pages fall back to polling (see `isLive`).
+ * Live admin pages: the API streams "interview X changed" (SSE) and pages re-read it through
+ * the normal routes. Read with fetch, because EventSource can't send the token in a header.
+ * While the stream is down, pages poll (see `isLive`).
  */
 
 const CHANGES_PATH = "/api/admin/changes";
@@ -22,10 +19,7 @@ const FLUSH_MS = 200;
 const GRACE_MS = 5_000;
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
-/**
- * A fetch already running when a change arrives is kept rather than cancelled and sent again;
- * it started after the change, so its answer is current.
- */
+/** Keep a fetch already running when a change arrives: it started after the change. */
 const JOIN_RUNNING = { cancelRefetch: false } as const;
 
 let live = false;
@@ -172,10 +166,8 @@ export function useLiveAdminUpdates(): void {
       retryTimer = setTimeout(() => void connect(), retryDelay(attempt));
     };
 
-    // A hidden tab needn't hold a connection (and doesn't poll). On return exactly one refresh
-    // follows: "ready" refreshes everything because `live` is still set, or, if the stream
-    // can't reconnect, the grace timer switches to polling and refreshes. Admin queries skip
-    // the focus refetch, which would fetch the same data a second time.
+    // A hidden tab drops the connection. On return exactly one refresh follows: from "ready",
+    // or from the grace timer switching to polling if the stream can't reconnect.
     const onVisibility = () => {
       if (document.visibilityState === "hidden") {
         controller?.abort();

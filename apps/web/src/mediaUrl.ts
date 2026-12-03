@@ -10,10 +10,8 @@ function fileOf(url: string): string {
 }
 
 /**
- * The media link to give a player. Each fetch of an interview can come with a newly signed
- * link to the same file, and changing a player's `src` makes it load the file again from the
- * start and lose its place. So the first link for a file is kept until `renew()` is called
- * (after playback failed, say because the link expired), and then the next new link is used.
+ * Keeps the first signed link for a file until `renew()` (after playback fails): each refetch
+ * brings a new link, and a new `src` would restart the player.
  */
 export function usePinnedMediaUrl(media: Media | undefined): {
   src: string | undefined;
@@ -22,7 +20,7 @@ export function usePinnedMediaUrl(media: Media | undefined): {
   const latest = media?.url;
   const [pinned, setPinned] = useState(latest);
   const [renewing, setRenewing] = useState(false);
-  // Adjusting state while rendering, React's pattern for state derived from changing props.
+  // Adjusting state during render: React's pattern for state derived from props.
   if (latest !== undefined && latest !== pinned) {
     const otherFile = pinned === undefined || fileOf(pinned) !== fileOf(latest);
     if (otherFile || renewing) {

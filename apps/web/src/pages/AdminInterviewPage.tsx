@@ -41,16 +41,10 @@ import { tokens } from "../theme";
 
 const route = getRouteApi("/admin/interviews/$interviewId");
 
-/**
- * One recording as an admin works on it: what to do next, how processing is going, its
- * details, who can see it, and its transcript to check.
- */
 export function AdminInterviewPage() {
   const { interviewId } = route.useParams();
   const { viewer } = useAuth();
-  // Jobs can run while the status stays done: a re-index after a search model change, or
-  // the search update after an edit. Keep watching until they end, since a failure changes
-  // the status.
+  // Jobs can run while the status stays done (re-index, search update): poll until they end.
   const jobs = useQuery({
     ...adminQueries.jobs(viewer, interviewId),
     enabled: viewer.ready,
@@ -64,9 +58,7 @@ export function AdminInterviewPage() {
     ...NO_FOCUS_REFETCH,
   });
 
-  // Deleted (perhaps by another admin) since the page loaded: the next refresh, or an action
-  // that finds it gone, is a 404. Not while this tab's own delete is finishing, which then
-  // leaves for the admin list.
+  // Deleted since the page loaded shows as a 404, except during this tab's own delete.
   const deleting = useIsMutating({ mutationKey: deleteMutationKey(interviewId) }) > 0;
   const gone = error instanceof ApiError && error.status === 404 && !deleting;
 
@@ -167,11 +159,7 @@ function Workspace({ interview }: { interview: InterviewDetail }) {
   );
 }
 
-/**
- * The transcript is loaded once and is empty until transcription finishes, so re-read it when
- * the interview moves on (transcribed, translated, failed). Only for the polling fallback:
- * live updates refresh it with the interview.
- */
+/** Re-reads the transcript as the interview moves on, when live updates are down. */
 function useRefreshTranscriptOnProgress(interview: InterviewDetail) {
   const { viewer } = useAuth();
   const queryClient = useQueryClient();
@@ -180,7 +168,6 @@ function useRefreshTranscriptOnProgress(interview: InterviewDetail) {
   useEffect(() => {
     if (seen.current === progress) return;
     seen.current = progress;
-    // While live, the change that moved the interview on refreshed the transcript already.
     if (isLive()) return;
     void queryClient.invalidateQueries({
       queryKey: adminQueries.transcript(viewer, interview.id).queryKey,
@@ -594,10 +581,7 @@ function StepMark({ state }: { state: Job["state"] }) {
   }
 }
 
-/**
- * A failure's raw text (often a provider's JSON), folded away: the plain message is in the next
- * step above. Shown on request, for passing on to whoever looks after the archive.
- */
+/** A failure's raw text, folded away, for passing on to whoever runs the archive. */
 function TechnicalDetail({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   return open ? (

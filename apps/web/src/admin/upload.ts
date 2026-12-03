@@ -2,10 +2,7 @@ import { DetailedError, Upload } from "tus-js-client";
 
 import { API_BASE_URL } from "../config";
 
-/**
- * What the upload API accepts as tus `Upload-Metadata` besides the file's name and type
- * Undefined fields are left out.
- */
+/** The tus `Upload-Metadata` the API accepts besides file name and type. */
 export type RecordingMetadata = {
   title: string;
   /** en, ne or new. Left out, the worker detects the language and an admin confirms it. */
@@ -19,22 +16,18 @@ export type RecordingMetadata = {
 export type UploadHandle = {
   /** Resolves with the new interview's id once the last byte is in. */
   done: Promise<string>;
-  /**
-   * Stops sending; nothing is reported for this upload afterwards. The partial upload stays
-   * on the server until the worker sweeps it.
-   */
+  /** Stops sending and reporting. The partial upload stays until the worker sweeps it. */
   abort: () => void;
-  /** Stops sending and deletes the partial upload from the server, so it can't be resumed. */
+  /** Stops sending and deletes the partial upload from the server. */
   discard: () => void;
 };
 
-// The API holds one PATCH body in memory and refuses chunks over 64 MiB. Smaller chunks
-// also lose less on a dropped connection, which matters for slow links.
+// The API refuses chunks over 64 MiB; smaller ones also lose less on a dropped connection.
 const CHUNK_BYTES = 16 * 1024 * 1024;
-/** Thrown from a request that is about to go out after Stop, so it is never sent. */
+/** Thrown from a request about to go out after Stop. */
 class UploadStopped extends Error {}
 
-// A flaky link gets about a minute and a half of retries before the upload reports an error.
+// About 90 s of retries before the upload reports an error.
 const RETRY_DELAYS_MS = [0, 1_000, 3_000, 5_000, 10_000, 20_000, 30_000];
 const INTERVIEW_ID_HEADER = "Upload-Interview-Id";
 
@@ -107,9 +100,8 @@ export function startUpload(
       removeFingerprintOnSuccess: true,
       onBeforeRequest: async (req) => {
         const token = await getToken();
-        // tus opens each request before this runs and sends it after, and aborting a request
-        // that isn't sent yet does nothing: Stop pressed meanwhile would let a chunk go out.
-        // Discarding sends a DELETE after Stop; that one has to go out.
+        // Aborting an opened but unsent request does nothing, so don't send once stopped.
+        // The DELETE that discards the upload is the exception.
         if (aborted && req.getMethod() !== "DELETE") throw new UploadStopped();
         if (token) req.setHeader("Authorization", `Bearer ${token}`);
       },

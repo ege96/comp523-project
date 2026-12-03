@@ -5,10 +5,8 @@ Run once at image build time (see the Dockerfiles' model stage):
     python prepare_model.py /opt/models/intfloat/multilingual-e5-small
 
 ONNX Runtime memory-maps weights stored that way instead of copying them into process
-memory. On CloudApps this took e5-small from 833 MiB of process memory with a 1,144 MiB
-load spike to about 400 MiB with no spike. The mapped pages are file cache, which the
-kernel can drop and re-read under memory pressure. The graph is optimised as it is saved
-(ONNX Runtime's portable "extended" level), so pods also skip that step at startup.
+memory (e5-small: about 400 MiB with no load spike). The graph is also optimised as it is
+saved, so pods skip that step at startup.
 """
 
 import shutil

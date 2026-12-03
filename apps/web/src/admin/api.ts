@@ -29,11 +29,7 @@ type Visibility = InterviewSummary["visibility"];
 /** How often admin screens re-ask while the worker is busy, when live updates are down. */
 export const PROCESSING_POLL_MS = 10_000;
 
-/**
- * Admin screens don't refetch when the tab gets focus: the live stream reconnects then and
- * refreshes everything once it is up (or polling takes over), so a focus refetch would only
- * fetch the same data twice.
- */
+/** No refetch on focus: the live stream (or polling) refreshes everything when the tab returns. */
 export const NO_FOCUS_REFETCH = { refetchOnWindowFocus: false } as const;
 
 // Admin queries share the "interviews" prefix, so one invalidation refreshes public pages too.
@@ -142,17 +138,13 @@ export function useSetVisibility() {
   });
 }
 
-/**
- * Correct an interview's details after upload. Only the fields given change; null
- * clears an optional one, and `language: null` goes back to the detected language.
- */
+/** Only the fields given change; null clears one, and `language: null` means "detected". */
 export function useUpdateInterview(interviewId: string) {
   const { viewer } = useAuth();
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (update: InterviewUpdate) =>
       patchInterview(await viewer.getToken(), interviewId, update),
-    // The title, interviewee and language show in lists, filters and search results too.
     onSettled: () =>
       Promise.all(
         ["interviews", "search"].map((prefix) =>
@@ -162,11 +154,7 @@ export function useUpdateInterview(interviewId: string) {
   });
 }
 
-/**
- * What saved transcript text changes besides the admin transcript (which the caller updates
- * from the response): the public transcript, the jobs (search indexing and maybe an English
- * update are queued) and search results. The interview itself is unchanged.
- */
+/** Refreshes what a saved transcript edit changes: public transcript, jobs and search. */
 function refreshAfterTextEdit(queryClient: QueryClient, viewer: Viewer, interviewId: string) {
   const search = queryClient.invalidateQueries({ queryKey: ["search", viewer.key] });
   // While live, the queued search update arrives as a change and refreshes the rest.
@@ -201,10 +189,7 @@ async function patchSegment(
   return parsed.data;
 }
 
-/**
- * Save a correction to one transcript line. A string replaces the text; null goes back to the
- * machine text. The API queues re-indexing, so search finds the new words shortly after.
- */
+/** Saves one line's correction; null goes back to the machine text. */
 export function useEditSegment(interviewId: string) {
   const { viewer } = useAuth();
   const queryClient = useQueryClient();
@@ -218,9 +203,7 @@ export function useEditSegment(interviewId: string) {
       );
       return refreshAfterTextEdit(queryClient, viewer, interviewId);
     },
-    // The line may have changed on the server anyway (a refused save after someone else's),
-    // or the interview may be gone (deleted by another admin): re-read the interview with its
-    // transcript, and the page says so if it's gone.
+    // The line may have changed on the server, or the interview may be gone: re-read both.
     onError: () =>
       queryClient.invalidateQueries({ queryKey: ["interviews", viewer.key, interviewId] }),
   });
@@ -246,10 +229,7 @@ async function postReplace(
   return parsed.data;
 }
 
-/**
- * Replace a word or phrase in every line of one interview (say, a name the speech recognition
- * always gets wrong). Each changed line becomes an edit, so "Use machine text" still undoes it.
- */
+/** Replaces a phrase in every line; each changed line becomes an ordinary edit. */
 export function useReplaceText(interviewId: string) {
   const { viewer } = useAuth();
   const queryClient = useQueryClient();
@@ -264,8 +244,7 @@ export function useReplaceText(interviewId: string) {
       );
       return items.length > 0 ? refreshAfterTextEdit(queryClient, viewer, interviewId) : undefined;
     },
-    // Lines may have changed on the server anyway, or the interview may be gone (deleted by another admin): re-read the interview with its
-    // transcript, and the page says so if it's gone.
+    // Lines may have changed on the server, or the interview may be gone: re-read both.
     onError: () =>
       queryClient.invalidateQueries({ queryKey: ["interviews", viewer.key, interviewId] }),
   });
@@ -302,8 +281,7 @@ export class CorrectionsWouldBeLost extends Error {
 }
 
 /**
- * Run a processing step again: retry one that failed, or redo the transcript or English after
- * the language was corrected. Transcribing again over corrections fails with
+ * Runs a processing step again. Transcribing over corrections fails with
  * `CorrectionsWouldBeLost` unless `replaceCorrections` is set.
  */
 export function useRerun(interviewId: string) {
@@ -343,8 +321,7 @@ export function useRerun(interviewId: string) {
   });
 }
 
-/** Marks this tab's delete of an interview, so its page doesn't take its own delete for
- * someone else's while it finishes. */
+/** Marks this tab's own delete, so its page doesn't report it as someone else's. */
 export function deleteMutationKey(interviewId: string) {
   return ["deleteInterview", interviewId] as const;
 }
@@ -358,9 +335,8 @@ export class StillPublished extends Error {
 }
 
 /**
- * Delete an interview for good: its recording, transcript, corrections and search entries.
- * The API refuses a published one (`StillPublished`). Afterwards everything cached about it
- * is dropped rather than refetched, so going back never flashes the deleted page.
+ * Deletes an interview for good (refused while published). Its cache entries are dropped, not
+ * refetched, so going back never flashes the deleted page.
  */
 export function useDeleteInterview(interviewId: string) {
   const { viewer } = useAuth();

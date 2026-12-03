@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import type { components } from "./schema.gen";
 
-// Runtime checks for API responses. Each schema `satisfies` the type generated from the
-// API's OpenAPI document, so `npm run gen:api` after an API change makes tsc flag any drift.
+// Runtime checks for API responses. Each schema `satisfies` the generated OpenAPI type, so
+// `npm run gen:api` after an API change makes tsc flag any drift.
 type Schemas = components["schemas"];
 
 const Language = z.object({ code: z.string(), name: z.string() });

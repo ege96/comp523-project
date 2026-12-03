@@ -38,10 +38,7 @@ export async function getJson<T>(
   return parsed.data;
 }
 
-/**
- * Who is asking. `key` goes into every query key, so an admin's cached Private data is never
- * shown to the next visitor on the same tab. The API still decides what each viewer gets.
- */
+/** Who is asking. `key` is in every query key, so one viewer's cache never shows to the next. */
 export type Viewer = { key: string; getToken: () => Promise<string | null> };
 
 export const interviewQueries = {

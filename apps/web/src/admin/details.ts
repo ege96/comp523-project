@@ -32,7 +32,6 @@ export type DetailsValues = {
   language: string;
 };
 
-// Build the patch from fields that differ from the supplied interview.
 export function changedFields(interview: InterviewDetail, value: DetailsValues): InterviewUpdate {
   const update: InterviewUpdate = {};
   const title = value.title.trim();
