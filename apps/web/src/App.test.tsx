@@ -647,7 +647,15 @@ describe("interview viewer", () => {
   it("treats a 404 as missing or private, without saying which", async () => {
     stubApi({});
     renderApp(`/interviews/${id}`);
-    expect(await screen.findByText("This interview doesn't exist, or isn't public.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "This interview isn't available. It may have been removed or made private.",
+      ),
+    ).toBeTruthy();
+    // Not a dead end: a way back to the other interviews.
+    expect(screen.getByRole("link", { name: "All interviews" }).getAttribute("href")).toBe(
+      "/interviews",
+    );
   });
 });
 

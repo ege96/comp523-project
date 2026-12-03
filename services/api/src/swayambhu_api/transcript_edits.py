@@ -23,9 +23,10 @@ from pydantic import BaseModel, ConfigDict, StringConstraints, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from swayambhu_core import jobs, transcripts
-from swayambhu_core.models import AdminRow, InterviewRow, SegmentRow
+from swayambhu_core.models import AdminRow, SegmentRow
 from swayambhu_core.text import english_edit_is_stale, english_is_stale, translation_fingerprint
 
+from swayambhu_api.admin_lookup import interview_or_404
 from swayambhu_api.auth import CurrentAdmin
 from swayambhu_api.config import Settings, get_settings
 from swayambhu_api.db import DbSession
@@ -99,19 +100,12 @@ def _to_admin_segment(row: SegmentRow, editor: str | None) -> AdminSegment:
     )
 
 
-def _interview(session: Session, interview_id: uuid.UUID) -> InterviewRow:
-    interview = session.get(InterviewRow, interview_id)
-    if interview is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Interview not found")
-    return interview
-
-
 @router.get("/api/interviews/{interview_id}/transcript", response_model=AdminSegmentList)
 def get_transcript(
     interview_id: uuid.UUID, _admin: CurrentAdmin, session: DbSession
 ) -> AdminSegmentList:
     """Every line with its machine text and any edit, in order. Admins only."""
-    _interview(session, interview_id)
+    interview_or_404(session, interview_id)
     rows = session.execute(
         select(SegmentRow, AdminRow.email)
         .outerjoin(AdminRow, SegmentRow.edited_by == AdminRow.id)
@@ -149,7 +143,7 @@ def edit_segment(
     settings: SettingsDep,
 ) -> AdminSegment:
     """Correct one line's original text, its English, or both. Timestamps can't be edited."""
-    interview = _interview(session, interview_id)
+    interview = interview_or_404(session, interview_id, lock=True)
     _refuse_while_transcribing(session, interview_id)
     # Locked, so two admins saving the same line at once are applied one after the other.
     segment = session.scalar(
@@ -220,7 +214,7 @@ def retranslate_now(
     interview_id: uuid.UUID, _admin: CurrentAdmin, session: DbSession
 ) -> RetranslateResult:
     """Re-translate the out-of-date lines now, instead of waiting for the delayed batch."""
-    _interview(session, interview_id)
+    interview_or_404(session, interview_id, lock=True)
     _refuse_while_transcribing(session, interview_id)
     segments = session.scalars(select(SegmentRow).where(SegmentRow.interview_id == interview_id))
     stale = sum(1 for s in segments if english_is_stale(s))

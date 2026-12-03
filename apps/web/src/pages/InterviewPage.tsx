@@ -91,18 +91,34 @@ export function InterviewPage() {
     };
   }, []);
 
+  // Where "back" goes: the results this was opened from, or else every interview.
+  const back = (
+    <TextLink
+      {...(origin ? { to: "/search", search: origin } : { to: "/interviews" })}
+      underline="hover"
+      sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
+    >
+      <ArrowBackIcon fontSize="small" aria-hidden />
+      {origin ? "Back to results" : "All interviews"}
+    </TextLink>
+  );
+
   // A Private interview is a 404 for visitors, the same as one that doesn't exist, even when
-  // it was loaded before. Any other failure of a refresh leaves what was loaded in place.
+  // it was loaded before (unpublished or deleted while open). Any other failure of a refresh
+  // leaves what was loaded in place.
   const missing =
     interview.isError && interview.error instanceof ApiError && interview.error.status === 404;
   if (interview.isError && (missing || interview.data === undefined)) {
     return (
       <Container sx={{ py: 6 }}>
-        <Alert severity={missing ? "info" : "error"}>
-          {missing
-            ? "This interview doesn't exist, or isn't public."
-            : "This interview couldn't be loaded. Please try again."}
-        </Alert>
+        <Stack spacing={2} sx={{ alignItems: "flex-start" }}>
+          {back}
+          <Alert severity={missing ? "info" : "error"} sx={{ alignSelf: "stretch" }}>
+            {missing
+              ? "This interview isn't available. It may have been removed or made private."
+              : "This interview couldn't be loaded. Please try again."}
+          </Alert>
+        </Stack>
       </Container>
     );
   }
@@ -159,14 +175,7 @@ export function InterviewPage() {
           mb: { xs: 1.5, md: 2 },
         }}
       >
-        <TextLink
-          {...(origin ? { to: "/search", search: origin } : { to: "/interviews" })}
-          underline="hover"
-          sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}
-        >
-          <ArrowBackIcon fontSize="small" aria-hidden />
-          {origin ? "Back to results" : "All interviews"}
-        </TextLink>
+        {back}
         {/* Admins reading the public page can jump straight to fixing it. */}
         {isAdmin ? (
           <ButtonLink

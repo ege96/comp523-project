@@ -1,11 +1,14 @@
 """Deleting an interview from the admin page: DELETE /api/interviews/{id}."""
 
+import threading
+import time
 import uuid
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 from swayambhu_core.models import (
     ChunkEmbeddingRow,
@@ -23,6 +26,7 @@ from swayambhu_api import media_urls
 from swayambhu_api.admins import Admin
 from swayambhu_api.auth import require_admin
 from swayambhu_api.config import Settings
+from swayambhu_api.db import new_session
 from swayambhu_api.main import app
 from tests.fakes import as_viewer
 
@@ -222,3 +226,66 @@ def test_old_media_links_stop_working(
     admin_client.delete(f"/api/interviews/{interview_id}")
 
     assert admin_client.get(url).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "body"),
+    [
+        ("patch", "", {"visibility": "public"}),
+        ("patch", "", {"title": "New title"}),
+        ("patch", "/segments/0", {"original_text": "नयाँ"}),
+        ("post", "/transcript/replace", {"find": "पहिलो", "replace": "नयाँ", "field": "original"}),
+        ("post", "/retranslate", None),
+        ("post", "/rerun", {"step": "translate"}),
+        ("post", "/rerun", {"step": "transcribe", "replace_corrections": True}),
+    ],
+)
+def test_a_change_waiting_on_a_delete_finds_it_gone(
+    admin_client: TestClient,
+    clean: None,
+    db_session: Session,
+    settings: Settings,
+    method: str,
+    suffix: str,
+    body: dict[str, object] | None,
+) -> None:
+    """Another admin's change that arrives while the delete commits waits for it, then
+    answers 404, rather than failing (500) or reporting success for an interview that's gone."""
+    interview_id = _add_interview(db_session, settings, person=None, visibility="private")
+    db_session.commit()
+    responses: list[Any] = []
+
+    with new_session(settings) as deleting:
+        deleting.execute(
+            select(InterviewRow.id).where(InterviewRow.id == interview_id).with_for_update()
+        )
+        deleting.execute(delete(InterviewRow).where(InterviewRow.id == interview_id))
+
+        def change() -> None:
+            send = getattr(admin_client, method)
+            path = f"/api/interviews/{interview_id}{suffix}"
+            responses.append(send(path, json=body) if body is not None else send(path))
+
+        waiting = threading.Thread(target=change)
+        waiting.start()
+        _wait_until_blocked(db_session)
+        deleting.commit()
+        waiting.join(timeout=10)
+
+    assert [r.status_code for r in responses] == [404]
+    assert responses[0].json()["detail"] == "Interview not found"
+
+
+def _wait_until_blocked(session: Session) -> None:
+    """Until some other connection is waiting for a row lock."""
+    for _ in range(200):
+        if session.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()"
+            )
+        ):
+            return
+        session.rollback()
+        time.sleep(0.02)
+    pytest.fail("the change never waited for the delete")

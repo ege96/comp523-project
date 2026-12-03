@@ -10,12 +10,13 @@ import Paper from "@mui/material/Paper";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   adminQueries,
+  deleteMutationKey,
   NO_FOCUS_REFETCH,
   PROCESSING_POLL_MS,
   useUpdateInterview,
@@ -63,6 +64,12 @@ export function AdminInterviewPage() {
     ...NO_FOCUS_REFETCH,
   });
 
+  // Deleted (perhaps by another admin) since the page loaded: the next refresh, or an action
+  // that finds it gone, is a 404. Not while this tab's own delete is finishing, which then
+  // leaves for the admin list.
+  const deleting = useIsMutating({ mutationKey: deleteMutationKey(interviewId) }) > 0;
+  const gone = error instanceof ApiError && error.status === 404 && !deleting;
+
   return (
     <Container sx={{ py: { xs: 3, md: 5 } }}>
       <Stack spacing={3}>
@@ -74,15 +81,17 @@ export function AdminInterviewPage() {
         >
           <ArrowBackIcon fontSize="small" aria-hidden /> All interviews
         </TextLink>
-        {/* A failed refresh keeps showing what was loaded; the admin may be mid-edit. */}
-        {data ? (
+        {/* Any other failed refresh keeps showing what was loaded; the admin may be mid-edit. */}
+        {gone ? (
+          <Alert severity="info">
+            {data
+              ? "This interview has been deleted, perhaps by another admin. Changes that weren't saved can't be saved now."
+              : "This interview doesn't exist. It may have been deleted, or the link is wrong."}
+          </Alert>
+        ) : data ? (
           <Workspace interview={data} />
         ) : error ? (
-          <Alert severity="error">
-            {error instanceof ApiError && error.status === 404
-              ? "This interview doesn't exist. It may have been deleted, or the link is wrong."
-              : "The interview couldn't be loaded. Please try again."}
-          </Alert>
+          <Alert severity="error">The interview couldn&apos;t be loaded. Please try again.</Alert>
         ) : (
           <Skeleton variant="rounded" height={320} />
         )}

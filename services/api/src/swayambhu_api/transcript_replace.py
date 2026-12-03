@@ -22,12 +22,12 @@ from swayambhu_core import jobs
 from swayambhu_core.models import SegmentRow
 from swayambhu_core.text import english_is_stale
 
+from swayambhu_api.admin_lookup import interview_or_404
 from swayambhu_api.auth import CurrentAdmin
 from swayambhu_api.db import DbSession
 from swayambhu_api.transcript_edits import (
     AdminSegment,
     SettingsDep,
-    _interview,
     _merged,
     _refuse_while_transcribing,
     _to_admin_segment,
@@ -84,7 +84,7 @@ def replace_in_transcript(
     settings: SettingsDep,
 ) -> ReplaceResult:
     """Replace a word or phrase in every line of one interview, kept apart from machine text."""
-    interview = _interview(session, interview_id)
+    interview = interview_or_404(session, interview_id, lock=True)
     _refuse_while_transcribing(session, interview_id)
 
     # Plain text on str, so case-insensitive matching follows Unicode case rules.

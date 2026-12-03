@@ -191,7 +191,11 @@ describe("interview viewer: playback", () => {
 
     routes[detailPath] = { status: 404, body: {} };
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByText("This interview doesn't exist, or isn't public.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "This interview isn't available. It may have been removed or made private.",
+      ),
+    ).toBeTruthy();
   });
 
   it("moves the current line when the paused recording is moved", async () => {
