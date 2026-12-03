@@ -1,10 +1,6 @@
 // Find in one transcript, in the browser (the viewer already has every line).
 
-/**
- * Plain-text, case-insensitive matcher for what the visitor typed. Null when there's nothing
- * to find. Both sides are NFC-normalised, so Devanagari typed one way matches text stored the
- * other way.
- */
+/** Plain-text, case-insensitive, NFC-normalised matcher; null when there's nothing to find. */
 export function finder(query: string): RegExp | null {
   const text = query.trim().normalize("NFC");
   if (!text) return null;

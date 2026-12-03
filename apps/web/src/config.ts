@@ -5,9 +5,7 @@ export const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "";
 
 export type FirebaseWebConfig = { apiKey: string; authDomain: string; projectId: string };
 
-// The Firebase *web* config comes from VITE_FIREBASE_API_KEY and
-// VITE_FIREBASE_PROJECT_ID (VITE_FIREBASE_AUTH_DOMAIN optional) at build time. These are public
-// by design (they name the project; they are not secrets). Unset means sign-in is unavailable.
+// The Firebase web config (VITE_FIREBASE_*) is public by design. Unset: no sign-in.
 function readFirebaseConfig(): FirebaseWebConfig | null {
   const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
   const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;

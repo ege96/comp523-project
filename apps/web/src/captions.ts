@@ -38,10 +38,7 @@ export type EnglishSource = {
   language: string | null;
 };
 
-/**
- * A line in English: its translation when there is one, else the original when the line is
- * itself in English, else null.
- */
+/** A line's English: its translation, or the original if it's English speech, else null. */
 export function englishText(line: EnglishSource): string | null {
   if (line.english_text !== null) return line.english_text;
   return line.language?.toLowerCase().split("-")[0] === "en" ? line.original_text : null;

@@ -1,7 +1,6 @@
 import SvgIcon, { type SvgIconProps } from "@mui/material/SvgIcon";
 
-// The icons the archive uses, inlined so the bundle doesn't need @mui/icons-material.
-// Search, arrow and play paths are Material Symbols (Apache 2.0).
+// Inlined icons (no @mui/icons-material). Search, arrow and play are Material Symbols (Apache 2.0).
 
 export function SearchIcon(props: SvgIconProps) {
   return (

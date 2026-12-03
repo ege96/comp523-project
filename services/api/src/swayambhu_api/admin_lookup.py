@@ -14,10 +14,8 @@ def interview_or_404(
     """The interview, or a 404 when there is none.
 
     With `lock`, the row stays locked until the transaction ends (the same lock as
-    `swayambhu_core.transcripts.lock_interview`, which doesn't block foreign keys). A route
-    that changes the interview or queues work for it takes the lock, so a delete committing
-    at the same moment makes it wait and then answer 404, instead of writing to a row that is
-    gone (a 500) or reporting success for an interview that no longer exists.
+    `swayambhu_core.transcripts.lock_interview`), so a concurrent delete makes the route wait
+    and answer 404 rather than write to a row that is gone.
     """
     query = select(InterviewRow).where(InterviewRow.id == interview_id)
     if lock:

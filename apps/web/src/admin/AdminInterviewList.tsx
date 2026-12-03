@@ -30,10 +30,7 @@ import {
 
 const PAGE_SIZE = 20;
 
-/**
- * Every recording, Private included, sorted by what the admin does next. Each row says its
- * next step and has one button for it. Refreshes itself while anything shown is processing.
- */
+/** Every recording, Private included, sorted by what the admin does next. */
 export function AdminInterviewList({
   view,
   page,
@@ -121,7 +118,6 @@ const selectQueueCounts = (counts: InterviewCounts) => queueCounts(counts.items)
 
 function QueueTabLabel({ queue }: { queue: Queue }) {
   const { viewer } = useAuth();
-  // All four tabs share this one query.
   const { data } = useQuery({
     ...adminQueries.counts(viewer),
     enabled: viewer.ready,
@@ -191,7 +187,7 @@ function QueueRow({ interview }: { interview: InterviewSummary }) {
           variant="subtitle1"
           underline="hover"
           color="inherit"
-          // The button beside it goes to the same page; one stop per row for keyboards.
+          // The row's button goes to the same page: one tab stop per row.
           tabIndex={-1}
           sx={{ overflowWrap: "anywhere" }}
         >

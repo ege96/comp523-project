@@ -45,10 +45,8 @@ class MaiTranscriber:
         self, clip: AudioClip, language_hints: Sequence[str]
     ) -> list[TranscribedSegment]:
         definition: dict[str, object] = {"enhancedMode": {"enabled": True, "model": self._model}}
-        # No `locales`, ever: one locale forces that language, so English stretches in a
-        # Nepali interview would come out as Nepali. Auto-detect handles code-switching and
-        # scored the same on Nepali (FLEURS, 2026-11-18: 8.5% vs 8.4% CER). The hints are
-        # ignored; Nepal Bhasa has no code anyway.
+        # No `locales`: one locale forces that language, so English stretches in a Nepali
+        # interview would come out as Nepali. Auto-detect handles code-switching.
         del language_hints
         try:
             with clip.path.open("rb") as audio:

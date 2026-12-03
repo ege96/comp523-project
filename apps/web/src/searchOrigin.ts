@@ -1,7 +1,6 @@
 import type { AnyRouter, ParsedLocation } from "@tanstack/react-router";
 
-// Which search an open interview came from, keyed by its history entry, so the viewer can
-// offer "Back to results" (also after Back/Forward) and a direct visit doesn't.
+// The search each history entry's interview was opened from, for "Back to results".
 const origins = new Map<string, ParsedLocation["search"]>();
 
 const entryKey = (location: ParsedLocation) => location.state.__TSR_key;

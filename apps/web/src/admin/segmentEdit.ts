@@ -20,9 +20,8 @@ export function storedText(line: AdminSegment): LineText {
 const FIELDS = ["original", "english"] as const;
 
 /**
- * A draft moved onto the line's current text: boxes the admin changed keep their text and
- * base; boxes left alone take the current stored text, so a correction saved meanwhile (by a
- * replacement, say) shows and is never sent back as it was.
+ * A draft moved onto the line's current text: changed boxes keep theirs; untouched boxes take
+ * the stored text, so a correction saved meanwhile isn't sent back as it was.
  */
 export function rebase(draft: LineDraft | undefined, stored: LineText): LineDraft {
   const value = { ...stored };
@@ -37,11 +36,9 @@ export function rebase(draft: LineDraft | undefined, stored: LineText): LineDraf
 }
 
 /**
- * What to send: only the boxes the admin changed from their base, and only where that differs
- * from what is stored now, with null where the text is back to the machine's (the API then
- * stores no edit). A box left alone is left out, and the API keeps its current text. With
- * `confirmEnglish` the stored English is sent even unchanged: that marks a flagged English
- * edit as checked against the current original. Returns null when there is nothing to send.
+ * What to send: changed boxes that differ from what's stored, null for "back to machine text".
+ * `confirmEnglish` sends the English even unchanged, marking a flagged edit as checked.
+ * Null when there's nothing to send.
  */
 export function buildEdit(
   line: AdminSegment,

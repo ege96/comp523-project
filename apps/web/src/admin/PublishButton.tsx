@@ -16,7 +16,7 @@ import { CheckIcon } from "../components/icons";
 import { adminQueries, useSetVisibility } from "./api";
 import { visitorGets } from "./workflow";
 
-// Confirm before making a recording public. Publishing can happen during processing.
+/** Publish asks first; it's allowed at any time, even while processing. */
 export function PublishButton({
   interview,
   jobs,
@@ -26,14 +26,14 @@ export function PublishButton({
     InterviewDetail,
     "id" | "title" | "visibility" | "status" | "translation_status" | "media"
   >;
-  /** The interview's processing jobs, when loaded: they say whether search indexing finished. */
+  /** Processing jobs, when loaded: they say whether search indexing finished. */
   jobs?: readonly Job[];
-  /** Outlined Publish, for a page whose main action is something else (e.g. Retry processing). */
+  /** Outlined, for a page whose main action is something else. */
   quiet?: boolean;
 }) {
   const { viewer } = useAuth();
   const setVisibility = useSetVisibility();
-  // The editor on the same page loads these lines already; they say whether there's a transcript.
+  // Shared with the editor on the same page; says whether there's a transcript.
   const transcript = useQuery({
     ...adminQueries.transcript(viewer, interview.id),
     enabled: viewer.ready,
@@ -47,8 +47,10 @@ export function PublishButton({
   const bodyId = `publish-body-${interview.id}`;
   return (
     <Stack spacing={0.5} sx={{ alignItems: "stretch" }}>
+      {/* Own keys: two different actions in one place shouldn't share an element. */}
       {visibility === "public" ? (
         <Button
+          key="unpublish"
           variant="outlined"
           disabled={setVisibility.isPending}
           onClick={() => {
@@ -59,6 +61,7 @@ export function PublishButton({
         </Button>
       ) : (
         <Button
+          key="publish"
           variant={quiet ? "outlined" : "contained"}
           disabled={setVisibility.isPending}
           onClick={() => {
@@ -105,7 +108,6 @@ export function PublishButton({
                 {item.available ? (
                   <CheckIcon sx={{ fontSize: 18, mt: "3px", color: "#2f5a33" }} aria-hidden />
                 ) : (
-                  // A short dash: not there yet.
                   <Box
                     component="span"
                     aria-hidden

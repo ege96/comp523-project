@@ -77,10 +77,8 @@ function prefersReducedMotion(): boolean {
 }
 
 /**
- * Line-by-line correction of an interview's transcript and English translation, led by the
- * recording: the player stays at the top, the transcript follows it, and the line playing can
- * be opened for editing in one press. The machine text is never overwritten, so every edit can
- * be undone with "Use machine text".
+ * Line-by-line correction of the transcript and its English, following the recording. Machine
+ * text is never overwritten, so "Use machine text" undoes any edit.
  */
 export function TranscriptEditor({ interview }: { interview: Interview }) {
   const { viewer } = useAuth();
@@ -89,10 +87,8 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
     enabled: viewer.ready,
   });
   const [editing, setEditing] = useState<number | null>(null);
-  // Unsaved text per line, so opening another line, changing the filter or replacing text
-  // never throws away what was typed. Cancel discards it on purpose.
+  // Unsaved text per line survives switching lines, filters and replaces; Cancel discards it.
   const [drafts, setDrafts] = useState<ReadonlyMap<number, LineDraft>>(new Map());
-  // Typed but unsaved text would be lost by leaving the page, so ask first.
   useBlocker({
     shouldBlockFn: ({ current, next }) =>
       current.pathname !== next.pathname && !window.confirm(LEAVE_WITH_DRAFTS),
@@ -372,8 +368,7 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
             }
             onSearch={setSearch}
             onReplaced={() => {
-              // An untouched open line would still show the text from before the replace;
-              // one with typed changes stays open so they aren't lost.
+              // Close an untouched open line so it shows the replaced text.
               if (editing !== null && !drafts.has(editing)) setEditing(null);
             }}
           />
@@ -394,8 +389,7 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
             gap: { xs: 2, md: 3 },
             gridTemplateColumns: {
               xs: "minmax(0, 1fr)",
-              // A video gets close to half the width so faces are visible while checking
-              // lines; audio needs only a slim column for its controls.
+              // Video gets about half the width; audio only needs room for its controls.
               md: interview.media
                 ? isVideo
                   ? "minmax(0, 5fr) minmax(0, 6fr)"
@@ -569,8 +563,7 @@ function LineView({
       </Box>
       <Stack
         spacing={0.5}
-        // Clicking the text opens the line for editing (the Edit button does the same for
-        // keyboards). Selecting text to copy it doesn't.
+        // Clicking the text opens the line; selecting text to copy it doesn't.
         onClick={() => {
           const selection = window.getSelection();
           if (selection && !selection.isCollapsed) return;
@@ -674,8 +667,7 @@ function LineForm({
   const move = useRef<Move>(null);
   const stored = storedText(line);
   const { original: storedOriginal, english: storedEnglish } = stored;
-  // The text each box started from. A box still equal to it was left alone: it is never sent,
-  // and it follows the stored text if that changes while the form is open.
+  // Each box's starting text. A box still equal to it isn't sent, and follows the stored text.
   const [opened] = useState(() => rebase(draft, stored));
   const base = useRef<LineText>(opened.base);
   // A flagged English edit is confirmed only when the admin says it was checked.

@@ -26,9 +26,8 @@ def _engine(database_url: str, connect_timeout: int, ef_search: int) -> Engine:
 
     @event.listens_for(engine, "connect")
     def search_settings(dbapi_connection: Any, _record: object) -> None:
-        # Once per connection rather than per search, saving a round trip. relaxed_order
-        # lets an HNSW scan keep going until enough rows pass the visibility filter; the
-        # query sorts its result again (search.py).
+        # Per connection, not per search. relaxed_order lets an HNSW scan continue until
+        # enough rows pass the visibility filter; search.py re-sorts the result.
         with dbapi_connection.cursor() as cursor:
             cursor.execute(f"SET hnsw.ef_search = {int(ef_search)}")
             cursor.execute("SET hnsw.iterative_scan = relaxed_order")

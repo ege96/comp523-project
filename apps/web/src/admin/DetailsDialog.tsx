@@ -55,7 +55,7 @@ export function DetailsDialog({
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     void form.handleSubmit().catch(() => {
-      // Shown from update.isError below.
+      // The dialog shows update.error.
     });
   };
 

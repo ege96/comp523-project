@@ -473,9 +473,8 @@ def search(
     try:
         return _search(session, viewer, embedder, settings, q, where, limit, offset)
     finally:
-        # Hand the connection back now. FastAPI validates the response on a worker thread;
-        # holding the connection while waiting for one let an overload park every
-        # connection behind requests that every thread was waiting on (perf/ load test).
+        # Release the connection before FastAPI validates the response on a worker thread,
+        # so a full thread pool can't hold every pooled connection.
         session.close()
 
 

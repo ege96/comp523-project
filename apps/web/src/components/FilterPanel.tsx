@@ -20,11 +20,7 @@ import { ChevronIcon } from "./icons";
 // Show the "All …" choice (value "") as the selection rather than an empty box.
 const allOption = { select: { displayEmpty: true }, inputLabel: { shrink: true } } as const;
 
-/**
- * Language, interviewee, recording date and media type filters, used by search results and
- * the interview list. Uncontrolled: the choices only matter when applied, and then the page
- * puts them in the URL through `onApply`.
- */
+/** Filters for search and the interview list. Uncontrolled; `onApply` puts them in the URL. */
 export function FilterPanel({
   filters,
   heading,

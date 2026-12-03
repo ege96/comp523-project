@@ -20,10 +20,7 @@ function lines(n: number): string {
   return n === 1 ? "1 line" : `${String(n)} lines`;
 }
 
-/**
- * Find a word or phrase in the transcript or its English and replace it in every line at once.
- * The matching lines are counted (and highlighted) by the editor from `onSearch`.
- */
+/** Replaces a phrase in every line at once; the editor highlights matches from `onSearch`. */
 export function FindReplacePanel({
   interviewId,
   matches,
@@ -33,7 +30,7 @@ export function FindReplacePanel({
 }: {
   interviewId: string;
   matches: number;
-  /** Before-and-after examples for a replacement, from the lines the editor has loaded. */
+  /** Before-and-after examples from the lines the editor has loaded. */
   preview: (search: Search, replacement: string) => ReplaceExample[];
   onSearch: (search: Search) => void;
   onReplaced: () => void;
@@ -42,8 +39,7 @@ export function FindReplacePanel({
   const [search, setSearch] = useState<Search>({ find: "", field: "original", matchCase: false });
   const [replacement, setReplacement] = useState("");
   const [result, setResult] = useState<string | null>(null);
-  // Replacing changes many lines at once (maybe on a published interview), so it is checked
-  // first: the admin sees a few lines before and after, then confirms.
+  // A replace touches many lines, maybe on a published interview: preview, then confirm.
   const [checking, setChecking] = useState(false);
 
   const update = (next: Partial<Search>) => {
@@ -75,7 +71,7 @@ export function FindReplacePanel({
       setChecking(false);
       onReplaced();
     } catch {
-      // Shown below from replace.error.
+      // The panel shows replace.error.
     }
   };
 

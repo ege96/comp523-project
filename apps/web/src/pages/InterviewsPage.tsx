@@ -24,10 +24,7 @@ const PAGE_SIZE = 20;
 const filterKey = (queryKey: readonly unknown[]) =>
   JSON.stringify((queryKey[3] as { filters: InterviewFilters }).filters);
 
-/**
- * Every interview the viewer may see, most recently added first (the API sorts by created_at),
- * narrowed by the same filters as search. The API decides what the viewer may see.
- */
+/** Every interview the viewer may see, newest first, with the same filters as search. */
 export function InterviewsPage() {
   const { page: pageParam, ...search } = route.useSearch();
   const page = pageParam ?? 1;
@@ -42,8 +39,7 @@ export function InterviewsPage() {
       filters,
     }),
     enabled: viewer.ready,
-    // Paging within the same filters keeps the old rows while the next page loads; new
-    // filters never show rows that answer a different request.
+    // Keep the old rows while paging, but never across a filter change.
     placeholderData: (previous, previousQuery) =>
       previousQuery && filterKey(previousQuery.queryKey) === JSON.stringify(filters)
         ? previous

@@ -5,10 +5,7 @@ import { singleFlight } from "./singleFlight";
 const errorCode = (error: unknown) =>
   typeof error === "object" && error !== null && "code" in error ? error.code : null;
 
-/**
- * Firebase is imported on demand, so public visitors who never sign in don't download it.
- * Not unit tested: it only adapts the Firebase SDK to `AuthClient`.
- */
+/** Imported on demand, so visitors who never sign in don't download Firebase. */
 export async function createFirebaseAuthClient(config: FirebaseWebConfig): Promise<AuthClient> {
   const [{ initializeApp }, firebaseAuth] = await Promise.all([
     import("@firebase/app"),

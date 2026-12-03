@@ -119,8 +119,7 @@ function Results({
     onStatus(message);
   }, [message, onStatus]);
 
-  // A new query or new filters move focus to the results heading, so keyboard users keep
-  // their place; the first search on arriving leaves focus where the browser put it.
+  // A new query or new filters (not the first search) move focus to the results heading.
   const key = JSON.stringify(params);
   const focusedFor = useRef(key);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -131,8 +130,7 @@ function Results({
     }
   });
 
-  // "Show more" keeps focus on its button; when it was the last page the button goes, so
-  // focus moves to the first new moment's link instead.
+  // When "Show more" loads the last page its button goes, so focus the first new moment.
   const list = useRef<HTMLDivElement>(null);
   const loadedFrom = useRef<number | null>(null);
   useEffect(() => {

@@ -40,9 +40,8 @@ def _signature(settings: Settings, media_id: int, expires: int, scope: Scope) ->
     return hmac.new(_key(settings), message, hashlib.sha256).hexdigest()
 
 
-# Expiry times are rounded up to a multiple of this, so every fetch of an interview within the
-# same hour gets the same link. A new link would make the browser's player load the file
-# again from the start, and miss the browser cache, whose key is the full URL.
+# Expiry is rounded up to this, so fetches within the hour get the same link (a new link
+# restarts the player and misses the browser cache).
 EXPIRY_STEP_SECONDS = 3600
 
 

@@ -4,10 +4,8 @@
         --fleurs data/fleurs --wiki-ne data/wiki/ne.parquet --wiki-en data/wiki/en0.parquet \\
         --vectors 150000 --out data/corpus
 
-The synthetic archive (`swayambhu_perf.seed --scale N`) has made-up words and random
-vectors, which say nothing about how an approximate vector index behaves on real embeddings.
-This writes passages of real Nepali and English text and their vectors, which
-`perf.seed --corpus` then loads into the archive schema.
+Random vectors say nothing about how an approximate index behaves on real embeddings, so this
+writes real Nepali and English passages and their vectors for `perf.seed --corpus` to load.
 
 Sources (download them first with download_corpus_sources.sh):
 - FLEURS transcripts (CC BY 4.0): the same ~2,000 FLORES sentences read in Nepali (`ne_np`)
@@ -21,10 +19,9 @@ Sources (download them first with download_corpus_sources.sh):
   chunk of speech). These are distractors. Nepali articles get a Nepali vector only, since
   they have no translation.
 
-About 40% of the vectors are Nepali text and 60% English, the split a two-thirds-Nepali
-archive has. Articles are written interleaved, so the first N interviews of the output are a
-smaller corpus with the same mix. Vectors are written in shards as they are made, so an
-interrupted run keeps what it finished; run again with the same arguments to continue.
+About 40% of the vectors are Nepali and 60% English, interleaved so the first N interviews are
+a smaller corpus with the same mix. Vectors are written in shards; rerun with the same
+arguments to continue an interrupted run.
 
 Output in --out: `manifest.json`, `interviews.jsonl` (one interview per line, with its
 passages), `labels.jsonl` (query, kind, target passage id) and `vectors-NNNN.npy` (float32,

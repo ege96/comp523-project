@@ -57,11 +57,9 @@ export function InterviewPage() {
     enabled: viewer.ready,
   });
   const player = useRef<HTMLMediaElement>(null);
-  // The line playback is in; null until the recording has played or been moved. Clock ticks
-  // inside the same line leave it unchanged, so they cost no re-render.
+  // The line playing; null until played or moved. Ticks within a line don't re-render.
   const [playing, setPlaying] = useState<{ seq: number | undefined; ms: number } | null>(null);
-  // The player starts where the page was opened; a later ?t= (a line's time clicked) must
-  // not reload the recording.
+  // Fixed at open, so a later ?t= doesn't reload the recording.
   const [startMs] = useState(t);
   const [mediaFailed, setMediaFailed] = useState(false);
   // Phones pin the audio player above the transcript; the find bar pins just below it.
@@ -76,14 +74,12 @@ export function InterviewPage() {
       observer.disconnect();
     };
   }, []);
-  // A video's width over its height, once it has loaded: an upright video is sized by its
-  // height, so it isn't drawn inside wide black bars.
+  // A video's aspect ratio once loaded; upright videos are sized by height.
   const [shape, setShape] = useState<number | null>(null);
   // Wide screens: the transcript scrolls in its own panel beside the recording.
   const wide = useMediaQuery(theme.breakpoints.up("md"));
   const panel = useRef<HTMLElement>(null);
-  // Phones: whether the video is on screen. Once it's scrolled away, the copy-link button
-  // floats at the bottom of the screen; while it's in view, the button sits under it.
+  // Phones: once the video scrolls away, the copy-link button floats at the bottom.
   const [playerInView, setPlayerInView] = useState(true);
   const watchPlayer = useCallback((el: HTMLElement | null) => {
     if (!el || typeof IntersectionObserver === "undefined") return;
@@ -108,9 +104,7 @@ export function InterviewPage() {
     </TextLink>
   );
 
-  // A Private interview is a 404 for visitors, the same as one that doesn't exist, even when
-  // it was loaded before (unpublished or deleted while open). Any other failure of a refresh
-  // leaves what was loaded in place.
+  // A 404 (Private or deleted) replaces the page even after it loaded; other failures keep it.
   const missing =
     interview.isError && interview.error instanceof ApiError && interview.error.status === 404;
   if (interview.isError && (missing || interview.data === undefined)) {
@@ -159,9 +153,7 @@ export function InterviewPage() {
   const portrait = video && shape !== null && shape < 1;
   const lines = segments.data?.items ?? NO_SEGMENTS;
   const lineAt = (ms: number) => lines.find((s) => ms >= s.start_ms && ms < s.end_ms);
-  // Where a shared link opens: the recording's own position when the button is pressed (it
-  // has always just been read, so a seek a moment ago counts), in whole seconds but never
-  // before the start of the line playing, so the link opens on that line.
+  // The player's position in whole seconds, but not before the playing line's start.
   const linkMs = () => {
     const el = player.current;
     const ms =
@@ -208,18 +200,13 @@ export function InterviewPage() {
         <Typography color="text.secondary">{summaryLine(interview.data)}</Typography>
         <InterviewChips interview={interview.data} />
       </Stack>
-      {/* Phones: one column. An audio player and its copy-link button pin while the
-          transcript scrolls; a video doesn't (it would cover the text), so its button floats
-          once the video is scrolled away. Wide screens: the transcript scrolls in its own
-          panel, so the recording, the button and the details stay put beside it, with
-          nothing pinned on top of anything else. The aside dissolves into the column on
-          phones so the audio player can pin. */}
+      {/* Phones: one column; an audio player pins, a video doesn't (it would cover the text).
+          Wide screens: the transcript scrolls in its own panel beside the recording. */}
       <Box
         sx={{
           display: { xs: "block", md: "grid" },
           columnGap: { md: 4, lg: 6 },
-          // A wide video gets three fifths of the width so faces and gestures are visible; an
-          // upright one a column as wide as it is drawn; audio needs only a slim column.
+          // Wide video: three fifths. Upright video: its drawn width. Audio: a slim column.
           gridTemplateColumns: portrait
             ? `minmax(20rem, calc(${VIDEO_HEIGHT_WIDE} * ${String(shape)} + 26px)) minmax(0, 1fr)`
             : video
@@ -414,13 +401,11 @@ function Player({
     src,
     controls: true,
     preload: "metadata",
-    // While playing (loading the media also fires a time update, at 0), and on any seek,
-    // so moving the playhead while paused moves the marker too.
+    // Only while playing: loading the media also fires a time update at 0.
     onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => {
       if (!e.currentTarget.paused) report(e);
     },
-    // From the moment a seek starts, not when its data arrives, so the marker (and a link
-    // copied meanwhile) follow the playhead at once.
+    // From the start of a seek, so the marker follows the playhead at once.
     onSeeking: report,
     onSeeked: report,
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
@@ -481,8 +466,7 @@ function Player({
             bgcolor: "black",
             ...(shape !== null && shape < 1
               ? {
-                  // Upright (a phone recording): as tall as there's room for, as wide as
-                  // that makes it, centred, with no black bars beside it.
+                  // Upright: as tall as there's room for, centred, no black bars.
                   height: { xs: "65svh", md: VIDEO_HEIGHT_WIDE },
                   width: "auto",
                   maxWidth: "100%",
@@ -517,8 +501,7 @@ const VIDEO_HEIGHT_WIDE = "calc(100dvh - 11rem)";
 
 type Caption = { label: string; srcLang: string; vtt: string; isDefault: boolean };
 
-// Captions for a video, built from the transcript already on the page: the original (on by
-// default) and the English, where any line has some. Audio needs none.
+// Video captions from the transcript: the original (default) and English where there is some.
 function captionTracks(segments: Segment[], language: string | undefined): Caption[] {
   if (segments.length === 0) return [];
   const original: Caption = {
@@ -562,9 +545,8 @@ function CaptionTrack({ label, srcLang, vtt, isDefault }: Caption) {
 const COPIED_MS = 2000;
 
 /**
- * "bar": a line under a pinned audio player (phones). "inline": under the recording.
- * "float": a small button at the bottom of a phone screen, once the video is scrolled away.
- * The button itself says when the link is copied, then goes back, so no note lingers.
+ * "bar": under a pinned audio player (phones). "inline": under the recording. "float": a small
+ * button at the bottom of a phone screen once the video is scrolled away.
  */
 function CopyTimeLink({
   at,
@@ -652,8 +634,7 @@ function CopyTimeLink({
           {isCopied ? "Link copied" : "Copy link to this time"}
         </Button>
       </Box>
-      {/* A dialog rather than a note under the button: it shows the whole link, isn't pinned
-          over the transcript on phones, and comes back with the current time on each press. */}
+      {/* A dialog shows the whole link and isn't pinned over the transcript on phones. */}
       <Dialog
         open={manual !== null}
         onClose={() => {
@@ -820,8 +801,7 @@ function Transcript({
   /** The panel the transcript scrolls in on wide screens; null where the page scrolls. */
   scrollRoot: React.RefObject<HTMLElement | null> | null;
 }) {
-  // Original and English together when there is a translation: reading them side by side is
-  // the point of a bilingual archive.
+  // Both languages side by side when there's a translation.
   const [tab, setTab] = useState<View>(translation === "done" ? "both" : "original");
   const [query, setQuery] = useState("");
   // Which of the matching lines is the current one.
@@ -862,8 +842,7 @@ function Transcript({
 
   const re = finder(query);
   const currentSeq = matches[Math.min(current, matches.length - 1)];
-  // Scrolling happens in the handlers, since every line is already on the page. The find bar
-  // is pinned, so bringing a line to the middle never moves the field out of view.
+  // Scrolls in the handler: every line is already on the page.
   const goTo = (seqs: number[], index: number) => {
     const wrapped = seqs.length ? (index + seqs.length) % seqs.length : 0;
     setCurrent(wrapped);
@@ -877,8 +856,7 @@ function Transcript({
     : highlightMs === undefined
       ? undefined
       : segments.find((s) => highlightMs >= s.start_ms && highlightMs < s.end_ms)?.seq;
-  // Follow playback only while the reader is following it: if the line that was playing is
-  // on screen, keep the new one in view; if they scrolled away to read, leave them there.
+  // Follow playback only if the previous playing line is still on screen.
   const followPlayback = (seq: number, el: HTMLElement) => {
     if (playing === null || lastPlaying.current === seq) return;
     const previous =

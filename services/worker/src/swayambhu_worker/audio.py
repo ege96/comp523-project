@@ -198,10 +198,9 @@ def has_video(path: Path) -> bool:
     return _motion_video_stream(path) is not None
 
 
-# Seconds between keyframes in a video playback copy. A player can only start drawing at a
-# keyframe, so a seek downloads and decodes everything from the keyframe before the target.
-# x264 places one only every 250 frames (10 s at 25 fps) in footage with few scene changes,
-# such as an interview, which made a seek about 3x slower; every 2 s adds about 3% to the size.
+# Seconds between keyframes in a video playback copy. A seek decodes from the keyframe before
+# the target, and x264's default (every 250 frames) is slow to seek in interview footage.
+# Every 2 s adds about 3% to the size.
 KEYFRAME_SECONDS = 2
 
 

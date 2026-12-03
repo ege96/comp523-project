@@ -27,10 +27,7 @@ export function formatRecordedOn(
   });
 }
 
-/**
- * The label visitors see on a card for a transcript that isn't there yet, or null. A finished
- * transcript says it's machine-generated in the viewer instead, next to the text.
- */
+/** The card label for a transcript that isn't ready yet, or null. */
 export function transcriptLabel(status: InterviewSummary["status"]): string | null {
   switch (status) {
     case "processing":
