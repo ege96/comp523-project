@@ -7,6 +7,7 @@ Steps read persisted outputs so a retry can restart the failed step.
 """
 
 import hashlib
+import logging
 import tempfile
 import uuid
 from collections import Counter, deque
@@ -47,6 +48,8 @@ from swayambhu_providers import (
 )
 
 from swayambhu_worker import audio
+
+log = logging.getLogger("swayambhu_worker")
 
 # Providers report languages as ISO 639-1 ("ne"), ISO 639-3 ("nep") or English names.
 _LANGUAGE_ALIASES = {
@@ -618,7 +621,7 @@ def playback(
         try:
             store.put(key, made)
         except BaseException:
-            store.delete(key)
+            _discard_playback(session, store, interview_id, key)
             raise
 
     try:
@@ -645,10 +648,29 @@ def playback(
         committed_maybe = isinstance(exc, DBAPIError) and exc.connection_invalidated
         session.rollback()
         if not committed_maybe:
-            store.delete(key)
+            _discard_playback(session, store, interview_id, key)
         raise
     if old_key is not None and old_key != key:
         store.delete(old_key)
+
+
+def _discard_playback(
+    session: Session, store: MediaStore, interview_id: uuid.UUID, key: str
+) -> None:
+    """Delete a new playback copy nothing points at. If the interview was deleted while the
+    copy was made, storing it recreated the interview's folder after the delete had removed
+    it, so the whole folder goes."""
+    store.delete(key)
+    try:
+        deleted = (
+            session.scalar(select(InterviewRow.id).where(InterviewRow.id == interview_id)) is None
+        )
+        session.rollback()
+    except Exception:
+        log.warning("could not check whether interview %s still exists", interview_id)
+        return
+    if deleted:
+        store.delete_prefix(interview_prefix(interview_id))
 
 
 def give_up_retranslating(session: Session, interview_id: uuid.UUID, error: str) -> None:

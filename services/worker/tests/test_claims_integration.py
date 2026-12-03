@@ -192,7 +192,8 @@ def test_a_playback_job_for_a_deleted_interview_leaves_no_file(
     deleting = DeletedBeforePut(tmp_path / "media", new_session, interview_id)
     assert JobRunner(new_session, runner_providers(), deleting, LEASE).handle_one()
 
-    assert playback_files(tmp_path, interview_id) == []
+    # Storing the copy recreated the folder the delete had removed; it goes again.
+    assert not (tmp_path / "media" / "interviews" / str(interview_id)).exists()
     with new_session() as session:
         assert session.scalar(select(func.count()).select_from(JobRow)) == 0
 
