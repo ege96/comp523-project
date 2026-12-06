@@ -551,6 +551,7 @@ def search_filters(session: DbSession, viewer: CurrentViewer) -> SearchFilters:
         )
         .order_by(IntervieweeRow.display_name, IntervieweeRow.id)
     ).all()
+    session.close()
     return SearchFilters(
         languages=[Language(code=c, name=n) for c, n in languages],
         interviewees=[Interviewee(id=i, name=n) for i, n in people],

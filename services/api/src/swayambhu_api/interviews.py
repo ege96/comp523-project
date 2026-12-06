@@ -181,6 +181,7 @@ def list_interviews(
     rows = session.execute(
         query.order_by(InterviewRow.created_at.desc(), InterviewRow.id).limit(limit).offset(offset)
     ).all()
+    session.close()
     return InterviewList(
         items=[InterviewSummary.model_validate(to_summary(i, p, lang)) for i, p, lang in rows],
         total=total,
@@ -215,6 +216,7 @@ def get_interview(
             MediaFileRow.interview_id == interview_id, MediaFileRow.kind == "playback"
         )
     )
+    session.close()
     media = None
     if playback is not None:
         scope: media_urls.Scope = "admin" if viewer.is_admin else "public"
@@ -255,7 +257,8 @@ def list_segments(
     _visible_interview(session, viewer, interview_id)
     rows = session.scalars(
         select(SegmentRow).where(SegmentRow.interview_id == interview_id).order_by(SegmentRow.seq)
-    )
+    ).all()
+    session.close()
     return SegmentList(items=[to_segment(s) for s in rows])
 
 
