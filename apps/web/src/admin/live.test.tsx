@@ -1,4 +1,5 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { AdminSegment, InterviewDetail, Job } from "../api/schemas";
@@ -148,4 +149,125 @@ describe("the admin page with live updates", () => {
     expect(transcriptReads() - before).toBe(1);
     stream.end();
   });
+
+  /**
+   * The admin page, live, with one line loaded. `holdNextRead` makes the next transcript read
+   * answer only when released, with what was stored when it was asked.
+   */
+  async function liveTranscript(extra: Parameters<typeof stubApi>[0] = {}) {
+    const routes: Parameters<typeof stubApi>[0] = {
+      "/api/auth/me": { body: { id: 1, email: "someone@example.org" } },
+      [base]: { body: { ...processing, status: "done", status_detail: null } },
+      [`${base}/jobs`]: { body: { items: [] } },
+      [`${base}/transcript`]: { body: { items: [line] } },
+      ...extra,
+    };
+    stubApi(routes);
+    const stubbed = vi.mocked(fetch);
+    const stream = sseStream();
+    let held: Promise<void> | null = null;
+    let reads = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (input.endsWith("/api/admin/changes")) return new Response(stream.body);
+        const response = stubbed(input, init);
+        if (input === `${base}/transcript`) {
+          reads += 1;
+          const wait = held;
+          held = null;
+          await wait;
+        }
+        return response;
+      }),
+    );
+    renderApp(`/admin/interviews/${processing.id}`, fakeAuthClient({ signedIn: true }));
+    expect(await screen.findByText("Freshly transcribed line", {}, SLOW)).toBeTruthy();
+    stream.send("event: ready\ndata: {}\n\n");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    return {
+      routes,
+      stream,
+      reads: () => reads,
+      change: () => {
+        stream.send(`event: change\ndata: {"interview_id": "${processing.id}"}\n\n`);
+      },
+      holdNextRead: () => {
+        let release!: () => void;
+        held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return release;
+      },
+    };
+  }
+
+  /** Waits for a change's batched refresh to ask for the transcript. */
+  const readStarted = (page: { reads: () => number }, count: number) =>
+    vi.waitFor(() => {
+      expect(page.reads()).toBe(count);
+    });
+
+  it("reads again when a change arrives while an earlier read is still running", async () => {
+    const page = await liveTranscript();
+    const before = page.reads();
+    const release = page.holdNextRead();
+    page.change();
+    await readStarted(page, before + 1);
+
+    // Committed after that read was answered, so only a new read can see it.
+    page.routes[`${base}/transcript`] = {
+      body: { items: [{ ...line, original_edited: "Second change" }] },
+    };
+    page.change();
+
+    expect(await screen.findByText("Second change", {}, SLOW)).toBeTruthy();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByText("Second change")).toBeTruthy();
+    page.stream.end();
+  });
+
+  it.each(["one line", "find and replace"])(
+    "doesn't let a read already running overwrite a save of %s",
+    async (kind) => {
+      const saved = { ...line, original_edited: "Saved correction" };
+      const page = await liveTranscript({
+        [`${base}/segments/0`]: { body: saved },
+        [`${base}/transcript/replace`]: { body: { items: [saved], skipped: 0 } },
+      });
+      const before = page.reads();
+      const release = page.holdNextRead();
+      page.change();
+      await readStarted(page, before + 1);
+      page.routes[`${base}/transcript`] = { body: { items: [saved] } };
+
+      if (kind === "one line") {
+        await userEvent.click(screen.getByRole("button", { name: "Edit line at 0:00" }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Original" }), {
+          target: { value: "Saved correction" },
+        });
+        await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      } else {
+        await userEvent.click(screen.getByRole("button", { name: "Find and replace" }));
+        const panel = await screen.findByRole("form", { name: "Find and replace" });
+        fireEvent.change(within(panel).getByRole("textbox", { name: "Find" }), {
+          target: { value: "Freshly transcribed line" },
+        });
+        fireEvent.change(within(panel).getByRole("textbox", { name: "Replace with" }), {
+          target: { value: "Saved correction" },
+        });
+        await userEvent.click(within(panel).getByRole("button", { name: /^Check 1 line/ }));
+        await userEvent.click(within(panel).getByRole("button", { name: /^Replace in 1 line/ }));
+      }
+      expect(await screen.findByText("Saved correction", { selector: "p" }, SLOW)).toBeTruthy();
+      release();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(screen.getByText("Saved correction", { selector: "p" })).toBeTruthy();
+      expect(screen.queryByText("Freshly transcribed line", { selector: "p" })).toBeNull();
+      page.stream.end();
+    },
+  );
 });

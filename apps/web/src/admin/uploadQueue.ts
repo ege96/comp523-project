@@ -147,21 +147,29 @@ type Entry = {
 };
 
 async function filesIn(entry: Entry): Promise<File[]> {
+  // What can't be read is skipped, so the rest of the drop is still added.
   if (entry.isFile && entry.file) {
     const read = entry.file.bind(entry);
-    return [
-      await new Promise<File>((ok, fail) => {
-        read(ok, fail);
-      }),
-    ];
+    return new Promise<File[]>((ok) => {
+      read(
+        (file) => {
+          ok([file]);
+        },
+        () => {
+          ok([]);
+        },
+      );
+    });
   }
   if (!entry.isDirectory || !entry.createReader) return [];
   const reader = entry.createReader();
   const files: File[] = [];
   // readEntries returns a directory in batches; an empty batch means it's all been read.
   for (;;) {
-    const batch = await new Promise<Entry[]>((ok, fail) => {
-      reader.readEntries(ok, fail);
+    const batch = await new Promise<Entry[]>((ok) => {
+      reader.readEntries(ok, () => {
+        ok([]);
+      });
     });
     if (batch.length === 0) return files;
     for (const child of batch) files.push(...(await filesIn(child)));

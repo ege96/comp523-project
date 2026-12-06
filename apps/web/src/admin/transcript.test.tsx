@@ -153,9 +153,16 @@ describe("transcript editor", () => {
     expect(within(form).getByText("Machine english A").getAttribute("lang")).toBe("en");
 
     routes[`${base}/transcript`] = { body: { items: [saved, english, untranslated] } };
+    const reads = () =>
+      vi.mocked(fetch).mock.calls.filter(([url]) => url === `${base}/transcript`).length;
+    const before = reads();
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("status")).toBeTruthy();
+    // Without live updates, the transcript is re-read after the save.
+    await vi.waitFor(() => {
+      expect(reads()).toBe(before + 1);
+    });
     expect(patches()).toEqual([
       { url: `${base}/segments/0`, body: { english_text: "Corrected english A" } },
     ]);
@@ -213,6 +220,53 @@ describe("transcript editor", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/being transcribed again/);
     expect(original).toHaveProperty("value", "Machine original A more");
+  });
+
+  it("keeps the lines and the open form when a later read fails", async () => {
+    const routes: Parameters<typeof stubApi>[0] = api([nepali, english], { status: 500, body: {} });
+    stubApi(routes);
+    renderApp(`/admin/interviews/${id}`, fakeAuthClient({ signedIn: true }));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit line at 0:00" }, SLOW));
+    const original = screen.getByRole("textbox", { name: "Original" });
+    fireEvent.change(original, { target: { value: "Typed A" } });
+    // A failed save re-reads the transcript, which now fails too.
+    routes[`${base}/transcript`] = { status: 502, body: {} };
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(screen.queryByText("The transcript couldn't be loaded.")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Original" })).toHaveProperty("value", "Typed A");
+    expect(screen.getByText("Machine english speech B")).toBeTruthy();
+  });
+
+  it("leaves the next line open when an earlier line's save returns late", async () => {
+    const saved = { ...nepali, original_edited: "Fixed A" };
+    stubApi(api([nepali, english], { body: saved }));
+    const stubbed = vi.mocked(fetch);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string, init?: RequestInit) => {
+        if (init?.method === "PATCH") await held;
+        return stubbed(input, init);
+      }),
+    );
+    renderApp(`/admin/interviews/${id}`, fakeAuthClient({ signedIn: true }));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Edit line at 0:00" }, SLOW));
+    fireEvent.change(screen.getByRole("textbox", { name: "Original" }), {
+      target: { value: "Fixed A" },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await userEvent.click(screen.getByRole("button", { name: "Edit line at 1:05" }));
+    release();
+
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(screen.getByRole("form", { name: "Edit line at 1:05" })).toBeTruthy();
   });
 
   it("says when there is no transcript, or it can't be loaded", async () => {
@@ -399,6 +453,7 @@ describe("faster editing", () => {
       target: { value: "Fixed original" },
     });
     await userEvent.click(within(panel).getByRole("button", { name: /^Check 1 line/ }));
+    routes[`${base}/transcript`] = { body: { items: [replaced, english] } };
     await userEvent.click(within(panel).getByRole("button", { name: /^Replace in 1 line/ }));
     expect(await within(panel).findByRole("status")).toBeTruthy();
 

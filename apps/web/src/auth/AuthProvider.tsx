@@ -89,7 +89,8 @@ export function AuthProvider({
     staleTime: 5 * 60_000,
   });
 
-  const role = roleQuery.isError ? "error" : (roleQuery.data ?? "checking");
+  // A failed background re-check keeps the known role, so a brief outage doesn't close admin pages.
+  const role = roleQuery.data ?? (roleQuery.isError ? "error" : "checking");
   const state: AuthState = useMemo(
     () =>
       session.status === "signedIn"

@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -89,6 +90,45 @@ describe("app shell and sign-in", () => {
     await userEvent.clear(screen.getByLabelText(/Password/));
     await userEvent.type(screen.getByLabelText(/Password/), "pw{Enter}");
     expect(await screen.findByRole("heading", { name: "Upload & review" })).toBeTruthy();
+  });
+
+  it("keeps an admin page open when a later admin check fails, but not when refused", async () => {
+    const routes: Parameters<typeof stubApi>[0] = {
+      ...list,
+      "/api/auth/me": { body: { id: 1, email: "someone@example.org" } },
+    };
+    const calls = stubApi(routes);
+    const router = renderApp("/admin", fakeAuthClient({ signedIn: true }));
+    expect(await screen.findByRole("heading", { name: "Upload & review" })).toBeTruthy();
+
+    const checks = () => calls.filter((c) => c.path === "/api/auth/me").length;
+    const realNow = Date.now.bind(Date);
+    let minutes = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + minutes * 60_000);
+    // Returning to the tab after the check has gone stale asks again.
+    const comeBack = async () => {
+      minutes += 6;
+      const before = checks();
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() => {
+        expect(checks()).toBe(before + 1);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    };
+
+    routes["/api/auth/me"] = { status: 502, body: {} };
+    await comeBack();
+    expect(router.state.location.pathname).toBe("/admin");
+    expect(screen.getByRole("heading", { name: "Upload & review" })).toBeTruthy();
+
+    routes["/api/auth/me"] = { status: 403, body: { detail: "This account is not an admin" } };
+    await comeBack();
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/signin");
+    });
+    focusManager.setFocused(undefined);
+    clock.mockRestore();
   });
 
   it("tells a signed-in non-admin why the admin pages are closed", async () => {

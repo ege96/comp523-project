@@ -156,6 +156,10 @@ export function useUpdateInterview(interviewId: string) {
 
 /** Refreshes what a saved transcript edit changes: public transcript, jobs and search. */
 function refreshAfterTextEdit(queryClient: QueryClient, viewer: Viewer, interviewId: string) {
+  // Replaces any fetch cancelled for the save. Not awaited: the saved lines already show.
+  void queryClient.invalidateQueries({
+    queryKey: adminQueries.transcript(viewer, interviewId).queryKey,
+  });
   const search = queryClient.invalidateQueries({ queryKey: ["search", viewer.key] });
   // While live, the queued search update arrives as a change and refreshes the rest.
   if (isLive()) return search;
@@ -196,9 +200,12 @@ export function useEditSegment(interviewId: string) {
   return useMutation({
     mutationFn: async ({ seq, edit }: { seq: number; edit: SegmentEdit }) =>
       patchSegment(await viewer.getToken(), interviewId, seq, edit),
-    onSuccess: (saved) => {
+    onSuccess: async (saved) => {
+      const { queryKey } = adminQueries.transcript(viewer, interviewId);
+      // A fetch still running may have read the old line, and would overwrite the saved one.
+      await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData(
-        adminQueries.transcript(viewer, interviewId).queryKey,
+        queryKey,
         (old) => old && { items: old.items.map((line) => (line.seq === saved.seq ? saved : line)) },
       );
       return refreshAfterTextEdit(queryClient, viewer, interviewId);
@@ -236,13 +243,17 @@ export function useReplaceText(interviewId: string) {
   return useMutation({
     mutationFn: async (body: FindReplace) =>
       postReplace(await viewer.getToken(), interviewId, body),
-    onSuccess: ({ items }) => {
+    onSuccess: async ({ items }) => {
+      if (items.length === 0) return;
       const changed = new Map(items.map((line) => [line.seq, line]));
+      const { queryKey } = adminQueries.transcript(viewer, interviewId);
+      // As for a single line: an older fetch must not overwrite the replaced text.
+      await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData(
-        adminQueries.transcript(viewer, interviewId).queryKey,
+        queryKey,
         (old) => old && { items: old.items.map((line) => changed.get(line.seq) ?? line) },
       );
-      return items.length > 0 ? refreshAfterTextEdit(queryClient, viewer, interviewId) : undefined;
+      return refreshAfterTextEdit(queryClient, viewer, interviewId);
     },
     // Lines may have changed on the server, or the interview may be gone: re-read both.
     onError: () =>
