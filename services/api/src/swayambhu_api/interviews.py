@@ -255,11 +255,27 @@ def list_segments(
     """The whole transcript in playback order. Original and English text are the edited
     versions where an admin has edited them, otherwise the machine output."""
     _visible_interview(session, viewer, interview_id)
-    rows = session.scalars(
-        select(SegmentRow).where(SegmentRow.interview_id == interview_id).order_by(SegmentRow.seq)
-    ).all()
+    # Only these columns: full rows carry the search vectors, a large part of a long transcript.
+    rows = (
+        session.execute(
+            select(
+                SegmentRow.seq,
+                SegmentRow.start_ms,
+                SegmentRow.end_ms,
+                SegmentRow.language,
+                SegmentRow.original_text,
+                SegmentRow.english_text,
+                SegmentRow.original_edited.is_not(None).label("original_edited"),
+                SegmentRow.english_edited.is_not(None).label("english_edited"),
+            )
+            .where(SegmentRow.interview_id == interview_id)
+            .order_by(SegmentRow.seq)
+        )
+        .mappings()
+        .all()
+    )
     session.close()
-    return SegmentList(items=[to_segment(s) for s in rows])
+    return SegmentList.model_validate({"items": rows})
 
 
 @router.get(
