@@ -31,6 +31,7 @@ from swayambhu_providers import (
 )
 from swayambhu_providers.fake_provider import FakeEmbedder, FakeTranslator
 
+from swayambhu_worker import audio, steps
 from swayambhu_worker.ingest import ingest
 from swayambhu_worker.runner import JobRunner, SessionFactory
 from swayambhu_worker.steps import Providers
@@ -618,8 +619,13 @@ def test_the_remake_playback_command_queues_video_copies_only(
 
 
 def test_pieces_are_transcribed_several_at_once_and_kept_in_order(
-    new_session: SessionFactory, store: LocalMediaStore, tmp_path: Path
+    new_session: SessionFactory,
+    store: LocalMediaStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(steps, "_sleep", lambda _: None)
+
     def runner_with(transcriber: SlowTranscriber) -> JobRunner:
         providers = Providers(transcriber, FakeTranslator(), FakeEmbedder(8), 3)
         return JobRunner(new_session, providers, store, lease=timedelta(minutes=10))
@@ -657,3 +663,68 @@ def test_pieces_are_transcribed_several_at_once_and_kept_in_order(
             .where(SegmentRow.interview_id == interview_id)
         )
     assert kept == len(lines)
+
+
+class HiccupTranscriber(ScriptedTranscriber):
+    """The second piece fails `failures` times before it is heard."""
+
+    def __init__(self, failures: int, *, retryable: bool = True) -> None:
+        super().__init__()
+        self.failures, self.retryable, self.tries = failures, retryable, 0
+
+    def transcribe(
+        self, clip: AudioClip, language_hints: Sequence[str]
+    ) -> list[TranscribedSegment]:
+        if clip.path.stem == "piece-00001":
+            self.tries += 1
+            if self.tries <= self.failures:
+                raise ProviderError("busy", retryable=self.retryable)
+        return super().transcribe(clip, language_hints)
+
+
+@pytest.mark.parametrize(
+    ("failures", "retryable", "tries", "waits", "state"),
+    [
+        (2, True, 3, [2.0, 8.0], "done"),
+        (3, True, 3, [2.0, 8.0], "queued"),  # then the whole job is retried
+        (1, False, 1, [], "failed"),
+    ],
+)
+def test_a_passing_provider_error_retries_only_its_piece(
+    new_session: SessionFactory,
+    store: LocalMediaStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failures: int,
+    retryable: bool,
+    tries: int,
+    waits: list[float],
+    state: str,
+) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(steps, "_sleep", slept.append)
+    transcriber = HiccupTranscriber(failures, retryable=retryable)
+    _, runner = start(new_session, store, tmp_path, transcriber=transcriber)
+
+    assert runner.handle_one()
+    assert (transcriber.tries, slept) == (tries, waits)
+    with new_session() as session:
+        transcribe = job(session, "transcribe")
+        assert (transcribe.state, transcribe.attempts) == (state, 1)
+
+
+def test_a_killed_media_command_is_retried(
+    new_session: SessionFactory,
+    store: LocalMediaStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, runner = start(new_session, store, tmp_path)
+
+    def killed(path: Path) -> int:
+        raise audio.TransientMediaError("ffprobe failed (-9)")
+
+    monkeypatch.setattr(audio, "duration_ms", killed)
+    assert runner.handle_one()
+    with new_session() as session:
+        assert job(session, "transcribe").state == "queued"

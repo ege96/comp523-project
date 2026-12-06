@@ -162,7 +162,8 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
     const i = shown.findIndex((line) => line.seq === seq);
     const next = move === "next" ? shown[i + 1] : undefined;
     if (!next) refocus.current = seq;
-    setEditing(next?.seq ?? null);
+    // A late save must not close a line opened after it.
+    setEditing((open) => (open === seq ? (next?.seq ?? null) : open));
   };
 
   // Back to the line's Edit button after Save or Cancel, so the keyboard keeps its place.
@@ -278,66 +279,67 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
       </Stack>
     ) : null;
 
-  const lines = isError ? (
-    <Alert severity="error">The transcript couldn&apos;t be loaded.</Alert>
-  ) : isPending ? (
-    <Skeleton variant="rounded" height={240} />
-  ) : items.length === 0 ? (
-    <Typography color="text.secondary" sx={{ p: 2 }}>
-      There&apos;s no transcript yet. Lines appear here once transcription has finished.
-    </Typography>
-  ) : shown.length === 0 ? (
-    <Typography color="text.secondary" sx={{ p: 2 }}>
-      {filter === "corrected" ? "No lines have been corrected yet." : "Every line has English."}
-    </Typography>
-  ) : (
-    <Box component="ol" sx={{ listStyle: "none", m: 0, p: 0 }}>
-      {shown.map((line) => (
-        <Box
-          component="li"
-          key={line.seq}
-          ref={(el: HTMLLIElement | null) => {
-            if (el) lineRefs.current.set(line.seq, el);
-            else lineRefs.current.delete(line.seq);
-          }}
-          sx={{
-            px: { xs: 0.5, sm: 1 },
-            py: 1,
-            borderBottom: 1,
-            borderColor: "divider",
-            "&:last-of-type": { borderBottom: 0 },
-          }}
-        >
-          {editing === line.seq ? (
-            <LineForm
-              interview={interview}
-              line={line}
-              player={player}
-              draft={drafts.get(line.seq)}
-              onDraft={(draft) => {
-                setDraft(line.seq, draft);
-              }}
-              onDone={(didSave, move) => {
-                close(line.seq, didSave, move);
-              }}
-            />
-          ) : (
-            <LineView
-              interview={interview}
-              line={line}
-              player={player}
-              current={current?.seq === line.seq}
-              highlight={search && re ? { field: search.field, re } : null}
-              draft={drafts.has(line.seq)}
-              onEdit={() => {
-                open(line.seq);
-              }}
-            />
-          )}
-        </Box>
-      ))}
-    </Box>
-  );
+  const lines =
+    isError && !data ? (
+      <Alert severity="error">The transcript couldn&apos;t be loaded.</Alert>
+    ) : isPending ? (
+      <Skeleton variant="rounded" height={240} />
+    ) : items.length === 0 ? (
+      <Typography color="text.secondary" sx={{ p: 2 }}>
+        There&apos;s no transcript yet. Lines appear here once transcription has finished.
+      </Typography>
+    ) : shown.length === 0 ? (
+      <Typography color="text.secondary" sx={{ p: 2 }}>
+        {filter === "corrected" ? "No lines have been corrected yet." : "Every line has English."}
+      </Typography>
+    ) : (
+      <Box component="ol" sx={{ listStyle: "none", m: 0, p: 0 }}>
+        {shown.map((line) => (
+          <Box
+            component="li"
+            key={line.seq}
+            ref={(el: HTMLLIElement | null) => {
+              if (el) lineRefs.current.set(line.seq, el);
+              else lineRefs.current.delete(line.seq);
+            }}
+            sx={{
+              px: { xs: 0.5, sm: 1 },
+              py: 1,
+              borderBottom: 1,
+              borderColor: "divider",
+              "&:last-of-type": { borderBottom: 0 },
+            }}
+          >
+            {editing === line.seq ? (
+              <LineForm
+                interview={interview}
+                line={line}
+                player={player}
+                draft={drafts.get(line.seq)}
+                onDraft={(draft) => {
+                  setDraft(line.seq, draft);
+                }}
+                onDone={(didSave, move) => {
+                  close(line.seq, didSave, move);
+                }}
+              />
+            ) : (
+              <LineView
+                interview={interview}
+                line={line}
+                player={player}
+                current={current?.seq === line.seq}
+                highlight={search && re ? { field: search.field, re } : null}
+                draft={drafts.has(line.seq)}
+                onEdit={() => {
+                  open(line.seq);
+                }}
+              />
+            )}
+          </Box>
+        ))}
+      </Box>
+    );
 
   return (
     <Paper component="section" aria-labelledby="transcript-title" sx={{ p: { xs: 2, sm: 3 } }}>

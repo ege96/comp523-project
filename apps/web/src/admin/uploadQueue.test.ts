@@ -47,6 +47,22 @@ it("reads dropped folders and their subfolders, and plain files without entries"
   expect(await droppedFiles({ files: [a] } as unknown as DataTransfer)).toEqual([a]);
 });
 
+it("skips what can't be read and keeps the rest of the drop", async () => {
+  const [a, b] = [audio("a.mp3"), audio("b.mp3")];
+  const refuse = (_ok: unknown, fail: (error: unknown) => void) => {
+    fail(new Error("unreadable"));
+  };
+  const badFile = { isFile: true, isDirectory: false, file: refuse };
+  const badFolder = {
+    isFile: false,
+    isDirectory: true,
+    createReader: () => ({ readEntries: refuse }),
+  };
+  const tree = folderEntry([badFile, badFolder, fileEntry(a)]);
+  const items = [tree, badFile, fileEntry(b)].map((entry) => ({ webkitGetAsEntry: () => entry }));
+  expect(await droppedFiles({ items, files: [] } as unknown as DataTransfer)).toEqual([a, b]);
+});
+
 it("fills only the details a row leaves empty, and names skipped files briefly", () => {
   const [row] = rowsForFiles([], [audio("talk.mp3")]).rows;
   if (!row) throw new Error("no row");

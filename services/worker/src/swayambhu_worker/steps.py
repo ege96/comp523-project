@@ -9,11 +9,13 @@ Steps read persisted outputs so a retry can restart the failed step.
 import hashlib
 import logging
 import tempfile
+import time
 import uuid
 from collections import Counter, deque
 from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import islice
@@ -41,6 +43,7 @@ from swayambhu_core.text import english_is_stale, translation_fingerprint
 from swayambhu_providers import (
     AudioClip,
     Embedder,
+    ProviderError,
     TranscribedSegment,
     Transcriber,
     Translation,
@@ -64,6 +67,11 @@ _LANGUAGE_ALIASES = {
 }
 
 PLAYBACK_FAILED = "Playback copy failed"
+
+# The lease isn't renewed during these waits: keep them plus one request timeout per try well
+# under JOB_LEASE_SECONDS.
+PIECE_RETRY_SECONDS = (2.0, 8.0)
+_sleep = time.sleep  # tests replace it
 
 
 class StepError(Exception):
@@ -161,21 +169,40 @@ def _in_order[T, R](work: Callable[[T], R], items: Sequence[T], at_once: int) ->
     Transcription waits on the provider, not the CPU, so pieces overlap well. Only `at_once`
     pieces are cut or in flight at a time, which bounds the temporary files. The first error
     stops the rest: queued pieces are cancelled and running ones finish before it is raised.
-    The caller's thread does everything else (the database, heartbeats).
+    The caller's thread does everything else (the database, heartbeats). Items run in a copy
+    of the caller's context, so FFmpeg keeps the time limit and heartbeat of `supervised`.
     """
     at_once = max(1, at_once)
     upcoming = iter(items)
     with ThreadPoolExecutor(max_workers=at_once) as pool:
-        running: deque[Future[R]] = deque(pool.submit(work, i) for i in islice(upcoming, at_once))
+
+        def submit(item: T) -> Future[R]:
+            return pool.submit(copy_context().run, work, item)
+
+        running = deque(submit(i) for i in islice(upcoming, at_once))
         try:
             while running:
                 yield running.popleft().result()
                 # Only once the caller has taken that result (and heartbeated): a lost claim
                 # then stops the work before another piece starts.
-                running.extend(pool.submit(work, i) for i in islice(upcoming, 1))
+                running.extend(submit(i) for i in islice(upcoming, 1))
         finally:
             for future in running:
                 future.cancel()
+
+
+def _transcribe_piece(
+    transcriber: Transcriber, clip: AudioClip, hints: list[str]
+) -> list[TranscribedSegment]:
+    for wait in PIECE_RETRY_SECONDS:
+        try:
+            return transcriber.transcribe(clip, hints)
+        except ProviderError as exc:
+            if not exc.retryable:
+                raise
+            log.warning("transcribing %s again in %.0f s: %s", clip.path.stem, wait, exc)
+            _sleep(wait)
+    return transcriber.transcribe(clip, hints)
 
 
 def transcribe(
@@ -213,7 +240,7 @@ def transcribe(
             try:
                 audio.cut(source, piece, clip_path)
                 clip = AudioClip(clip_path, piece.end_ms - piece.start_ms)
-                return providers.transcriber.transcribe(clip, hints)
+                return _transcribe_piece(providers.transcriber, clip, hints)
             finally:
                 clip_path.unlink(missing_ok=True)
 

@@ -228,3 +228,16 @@ def test_status_filter_never_shows_visitors_private_interviews(
         body = as_viewer(client).get(f"/api/interviews?status={state}").json()
         assert str(interviews["private"].id) not in {i["id"] for i in body["items"]}
         assert body["total"] <= 1
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "/api/search?q=a%00b",
+        f"/api/interviews?offset={10**20}",
+        f"/api/search?q=lamp&interviewee={10**20}",
+    ],
+)
+def test_values_the_database_cannot_take_are_422_not_500(client: TestClient, url: str) -> None:
+    res = TestClient(client.app, raise_server_exceptions=False).get(url)
+    assert res.status_code == 422, res.text

@@ -1,7 +1,7 @@
 import pytest
 from swayambhu_providers import ProviderError
 
-from swayambhu_worker.audio import AudioError
+from swayambhu_worker.audio import AudioError, TransientMediaError
 from swayambhu_worker.messages import explain
 
 
@@ -33,6 +33,7 @@ def test_a_translation_the_service_refuses_points_to_the_language() -> None:
 
 def test_other_failures() -> None:
     assert "converting it to MP3" in explain("transcribe", AudioError("ffprobe failed"))
+    assert "disk space" in explain("playback", TransientMediaError("killed"))
     assert "missing from storage" in explain("playback", FileNotFoundError("x"))
     assert "worker's logs" in explain("index", RuntimeError("boom"))
     assert explain("playback", ProviderError("x", retryable=False)).startswith("An outside service")

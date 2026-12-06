@@ -19,8 +19,6 @@ const FLUSH_MS = 200;
 const GRACE_MS = 5_000;
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
-/** Keep a fetch already running when a change arrives: it started after the change. */
-const JOIN_RUNNING = { cancelRefetch: false } as const;
 
 let live = false;
 
@@ -85,13 +83,11 @@ function refreshInterviews(queryClient: QueryClient, viewer: Viewer, ids: Iterab
     ["interviews", key, "list"],
   ];
   for (const id of ids) keys.push(["interviews", key, id]);
-  return Promise.all(
-    keys.map((queryKey) => queryClient.invalidateQueries({ queryKey }, JOIN_RUNNING)),
-  );
+  return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 }
 
 function refreshAll(queryClient: QueryClient, viewer: Viewer) {
-  return queryClient.invalidateQueries({ queryKey: ["interviews", viewer.key] }, JOIN_RUNNING);
+  return queryClient.invalidateQueries({ queryKey: ["interviews", viewer.key] });
 }
 
 /**
