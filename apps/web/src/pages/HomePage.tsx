@@ -6,7 +6,7 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import { useQuery } from "@tanstack/react-query";
 
-import { interviewQueries } from "../api/client";
+import { recentInterviewsQuery } from "../api/client";
 import { useAuth } from "../auth/useAuth";
 import { ArrowForwardIcon } from "../components/icons";
 import { InterviewList } from "../components/InterviewList";
@@ -14,7 +14,6 @@ import { TextLink } from "../components/links";
 import { Plate } from "../components/Plate";
 import { SearchBox } from "../components/SearchBox";
 
-const RECENT_COUNT = 5;
 const EXAMPLE = "How have festivals changed?";
 
 export function HomePage() {
@@ -112,7 +111,7 @@ export function HomePage() {
 function RecentInterviews() {
   const { viewer } = useAuth();
   const { data, isPending, isError } = useQuery({
-    ...interviewQueries.list(viewer, { limit: RECENT_COUNT }),
+    ...recentInterviewsQuery(viewer),
     enabled: viewer.ready,
   });
   if (isError)

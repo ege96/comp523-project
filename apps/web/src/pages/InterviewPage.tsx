@@ -16,8 +16,8 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, useLocation } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getRouteApi, useLocation, useRouterState } from "@tanstack/react-router";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, interviewQueries } from "../api/client";
 import type { InterviewDetail, Segment } from "../api/schemas";
@@ -778,6 +778,103 @@ const matchingSeqs = (segments: Segment[], query: string, view: View): number[] 
   return segments.filter((s) => texts(s, view).some((x) => hasMatch(x, re))).map((s) => s.seq);
 };
 
+/** Memoised: playback moving to the next line must not re-render the whole transcript. */
+const TranscriptLine = memo(function TranscriptLine({
+  s,
+  here,
+  isCurrent,
+  tab,
+  re,
+  canPlay,
+  stickyTop,
+  onSeek,
+  register,
+}: {
+  s: Segment;
+  here: boolean;
+  /** The current find match. */
+  isCurrent: boolean;
+  tab: View;
+  /** The find pattern, only on lines it matches. */
+  re: RegExp | null;
+  canPlay: boolean;
+  stickyTop: number;
+  onSeek: (ms: number) => void;
+  register: (seq: number, el: HTMLElement | null) => void;
+}) {
+  const clock = formatClock(s.start_ms);
+  const mark = (text: string) =>
+    splitMatches(text, re).map((part, i) =>
+      part.match ? <mark key={i}>{part.text}</mark> : part.text,
+    );
+  return (
+    <Box
+      component="li"
+      ref={(el: HTMLElement | null) => {
+        register(s.seq, el);
+      }}
+      aria-current={here ? "true" : undefined}
+      sx={{
+        display: "grid",
+        gridTemplateColumns: "4.25rem minmax(0, 1fr)",
+        columnGap: { xs: 1.5, sm: 2 },
+        py: 1.5,
+        px: 1,
+        mx: -1,
+        bgcolor: here ? tokens.hereTint : undefined,
+        borderBottom: 1,
+        borderColor: "divider",
+        outline: isCurrent ? `2px solid ${tokens.plate}` : undefined,
+        outlineOffset: -2,
+        // Clears the pinned find bar (and on phones the pinned player).
+        scrollMarginTop: { xs: stickyTop + 140, md: 110 },
+        // Lets the browser skip laying out lines that are off screen.
+        contentVisibility: "auto",
+        containIntrinsicSize: "auto 4rem",
+      }}
+    >
+      <ButtonBase
+        onClick={() => {
+          onSeek(s.start_ms);
+        }}
+        aria-label={canPlay ? `Play from ${clock}` : `Select the line at ${clock}`}
+        sx={{
+          alignSelf: "start",
+          justifySelf: "start",
+          mt: "3px",
+          px: 0.75,
+          py: 0.25,
+          borderRadius: 1,
+          fontWeight: 600,
+          fontSize: "0.9375rem",
+          fontVariantNumeric: "tabular-nums",
+          color: here ? tokens.onPlate : tokens.plate,
+          bgcolor: here ? tokens.here : "transparent",
+          transition: "background-color 160ms ease-out, color 160ms ease-out",
+          "&:hover": { bgcolor: here ? tokens.here : tokens.groundAlt },
+          "&.Mui-focusVisible": {
+            outline: `2px solid ${tokens.plate}`,
+            outlineOffset: 2,
+          },
+        }}
+      >
+        {clock}
+      </ButtonBase>
+      <Box sx={{ minWidth: 0 }}>
+        <LinePair
+          original={s.original_text}
+          english={s.english_text}
+          lang={s.language}
+          show={tab}
+          renderText={mark}
+          originalNotes={s.original_edited ? ["Corrected"] : []}
+          englishNotes={s.english_edited ? ["Corrected"] : []}
+        />
+      </Box>
+    </Box>
+  );
+});
+
 function Transcript({
   segments,
   translation,
@@ -812,12 +909,59 @@ function Transcript({
   const lineRefs = useRef(new Map<number, HTMLElement>());
   const lastPlaying = useRef<number | null>(null);
   const matches = useMemo(() => matchingSeqs(segments, query, tab), [segments, query, tab]);
-  // Brings the highlighted line into view once, when it first renders.
-  const scrollToHighlight = (el: HTMLElement | null) => {
-    if (!el || scrolled.current) return;
+  const matched = useMemo(() => new Set(matches), [matches]);
+  const re = useMemo(() => finder(query), [query]);
+  // Rows are memoised, so the callbacks they get never change.
+  const latestSeek = useRef(onSeek);
+  useLayoutEffect(() => {
+    latestSeek.current = onSeek;
+  });
+  const seek = useCallback((ms: number) => {
+    latestSeek.current(ms);
+  }, []);
+  const register = useCallback((seq: number, el: HTMLElement | null) => {
+    if (el) lineRefs.current.set(seq, el);
+    else lineRefs.current.delete(seq);
+  }, []);
+  // "You are here": the playing line once the recording plays, else the line opened at.
+  const hereSeq = playing
+    ? playing.seq
+    : highlightMs === undefined
+      ? undefined
+      : segments.find((s) => highlightMs >= s.start_ms && highlightMs < s.end_ms)?.seq;
+  // The router sets the scroll position after a page's first render, so scroll after that.
+  const settled = useRouterState({ select: (s) => s.status === "idle" });
+  const [mountedFirst] = useState(() => !settled);
+  // Brings the highlighted line into view once.
+  const scrollToHighlight = (el: HTMLElement) => {
+    if (scrolled.current || !settled) return;
     scrolled.current = true;
+    // A position the router restored (Back, reload) wins.
+    if (mountedFirst && window.scrollY > 0) return;
     el.scrollIntoView({ block: "center" });
   };
+  // Follow playback only if the previous playing line is still on screen.
+  const followPlayback = (seq: number, el: HTMLElement) => {
+    if (playing === null || lastPlaying.current === seq) return;
+    const previous =
+      lastPlaying.current === null ? null : lineRefs.current.get(lastPlaying.current);
+    lastPlaying.current = seq;
+    if (!previous) return;
+    const box = previous.getBoundingClientRect();
+    const view = scrollRoot?.current?.getBoundingClientRect() ?? {
+      top: 0,
+      bottom: window.innerHeight,
+    };
+    if (box.bottom > view.top && box.top < view.bottom) el.scrollIntoView({ block: "nearest" });
+  };
+  // An effect, not a row ref: an unchanged row doesn't render, so its ref doesn't run.
+  useLayoutEffect(() => {
+    if (hereSeq === undefined) return;
+    const el = lineRefs.current.get(hereSeq);
+    if (!el) return;
+    if (playing === null) scrollToHighlight(el);
+    followPlayback(hereSeq, el);
+  });
   if (segments.length === 0) {
     return (
       <Typography color="text.secondary" sx={{ mt: 2 }}>
@@ -840,7 +984,6 @@ function Transcript({
   };
   const anyCorrected = segments.some(corrected);
 
-  const re = finder(query);
   const currentSeq = matches[Math.min(current, matches.length - 1)];
   // Scrolls in the handler: every line is already on the page.
   const goTo = (seqs: number[], index: number) => {
@@ -850,30 +993,6 @@ function Transcript({
     if (seq !== undefined) lineRefs.current.get(seq)?.scrollIntoView({ block: "center" });
   };
 
-  // "You are here": the playing line once the recording plays, else the line opened at.
-  const hereSeq = playing
-    ? playing.seq
-    : highlightMs === undefined
-      ? undefined
-      : segments.find((s) => highlightMs >= s.start_ms && highlightMs < s.end_ms)?.seq;
-  // Follow playback only if the previous playing line is still on screen.
-  const followPlayback = (seq: number, el: HTMLElement) => {
-    if (playing === null || lastPlaying.current === seq) return;
-    const previous =
-      lastPlaying.current === null ? null : lineRefs.current.get(lastPlaying.current);
-    lastPlaying.current = seq;
-    if (!previous) return;
-    const box = previous.getBoundingClientRect();
-    const view = scrollRoot?.current?.getBoundingClientRect() ?? {
-      top: 0,
-      bottom: window.innerHeight,
-    };
-    if (box.bottom > view.top && box.top < view.bottom) el.scrollIntoView({ block: "nearest" });
-  };
-  const mark = (text: string) =>
-    splitMatches(text, re).map((part, i) =>
-      part.match ? <mark key={i}>{part.text}</mark> : part.text,
-    );
   const views: View[] = [
     ...(translation === "done" || someEnglish ? (["both"] as const) : []),
     "original",
@@ -1000,81 +1119,20 @@ function Transcript({
               ) : null}
             </Stack>
             <Box component="ol" sx={{ listStyle: "none", p: 0, m: 0 }}>
-              {segments.map((s) => {
-                const here = s.seq === hereSeq;
-                const isCurrent = s.seq === currentSeq;
-                const clock = formatClock(s.start_ms);
-                return (
-                  <Box
-                    component="li"
-                    key={s.seq}
-                    ref={(el: HTMLElement | null) => {
-                      if (el) lineRefs.current.set(s.seq, el);
-                      else lineRefs.current.delete(s.seq);
-                      if (here && playing === null) scrollToHighlight(el);
-                      if (here && el) followPlayback(s.seq, el);
-                    }}
-                    aria-current={here ? "true" : undefined}
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: "4.25rem minmax(0, 1fr)",
-                      columnGap: { xs: 1.5, sm: 2 },
-                      py: 1.5,
-                      px: 1,
-                      mx: -1,
-                      bgcolor: here ? tokens.hereTint : undefined,
-                      borderBottom: 1,
-                      borderColor: "divider",
-                      outline: isCurrent ? `2px solid ${tokens.plate}` : undefined,
-                      outlineOffset: -2,
-                      // Clears the pinned find bar (and on phones the pinned player).
-                      scrollMarginTop: { xs: stickyTop + 140, md: 110 },
-                      // Lets the browser skip laying out lines that are off screen.
-                      contentVisibility: "auto",
-                      containIntrinsicSize: "auto 4rem",
-                    }}
-                  >
-                    <ButtonBase
-                      onClick={() => {
-                        onSeek(s.start_ms);
-                      }}
-                      aria-label={canPlay ? `Play from ${clock}` : `Select the line at ${clock}`}
-                      sx={{
-                        alignSelf: "start",
-                        justifySelf: "start",
-                        mt: "3px",
-                        px: 0.75,
-                        py: 0.25,
-                        borderRadius: 1,
-                        fontWeight: 600,
-                        fontSize: "0.9375rem",
-                        fontVariantNumeric: "tabular-nums",
-                        color: here ? tokens.onPlate : tokens.plate,
-                        bgcolor: here ? tokens.here : "transparent",
-                        transition: "background-color 160ms ease-out, color 160ms ease-out",
-                        "&:hover": { bgcolor: here ? tokens.here : tokens.groundAlt },
-                        "&.Mui-focusVisible": {
-                          outline: `2px solid ${tokens.plate}`,
-                          outlineOffset: 2,
-                        },
-                      }}
-                    >
-                      {clock}
-                    </ButtonBase>
-                    <Box sx={{ minWidth: 0 }}>
-                      <LinePair
-                        original={s.original_text}
-                        english={s.english_text}
-                        lang={s.language}
-                        show={tab}
-                        renderText={mark}
-                        originalNotes={s.original_edited ? ["Corrected"] : []}
-                        englishNotes={s.english_edited ? ["Corrected"] : []}
-                      />
-                    </Box>
-                  </Box>
-                );
-              })}
+              {segments.map((s) => (
+                <TranscriptLine
+                  key={s.seq}
+                  s={s}
+                  here={s.seq === hereSeq}
+                  isCurrent={s.seq === currentSeq}
+                  tab={tab}
+                  re={matched.has(s.seq) ? re : null}
+                  canPlay={canPlay}
+                  stickyTop={stickyTop}
+                  onSeek={seek}
+                  register={register}
+                />
+              ))}
             </Box>
           </>
         )}

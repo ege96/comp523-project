@@ -92,8 +92,11 @@ export function renderApp(path: string, client: AuthClient | null = null) {
   vi.stubGlobal("scrollTo", vi.fn()); // the router restores scroll; jsdom doesn't implement it
   Element.prototype.scrollIntoView = vi.fn(); // nor this (the viewer scrolls to a search hit)
   if (client) localStorage.setItem("swayambhu.auth.v1", "1");
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createAppRouter(createMemoryHistory({ initialEntries: [path] }));
+  // The app's stale time, so a page doesn't re-ask for what its loader just fetched.
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
+  });
+  const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [path] }));
   render(
     <QueryClientProvider client={queryClient}>
       <CssBaseline />
