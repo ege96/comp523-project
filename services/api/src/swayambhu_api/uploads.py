@@ -25,7 +25,7 @@ import os
 import re
 import shutil
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path, PurePosixPath
 from typing import Annotated
@@ -322,7 +322,7 @@ class UploadStorage(LocalFileStorage):
     saved offset, dropping bytes a refused or interrupted PATCH left past it."""
 
     @asynccontextmanager
-    async def lock(self, uid: str) -> AsyncIterator[None]:  # type: ignore[override]
+    async def lock(self, uid: str) -> AsyncGenerator[None]:
         async with super().lock(uid):
             await asyncio.to_thread(self._trim_to_offset, uid)
             yield

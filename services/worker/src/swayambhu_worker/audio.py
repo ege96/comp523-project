@@ -232,12 +232,13 @@ def _can_copy_audio(path: Path) -> bool:
     streams = json.loads(out).get("streams", [])
     if len(streams) != 1:
         return False
-    stream = streams[0]
+    stream: dict[str, object] = streams[0]
+    bit_rate = str(stream.get("bit_rate", ""))
     return (
         stream.get("codec_name") == "aac"
         and stream.get("profile") == "LC"
-        and str(stream.get("bit_rate", "")).isdigit()
-        and 0 < int(stream["bit_rate"]) <= MAX_COPY_BIT_RATE
+        and bit_rate.isdigit()
+        and 0 < int(bit_rate) <= MAX_COPY_BIT_RATE
     )
 
 
