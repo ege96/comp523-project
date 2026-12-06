@@ -25,7 +25,8 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, LiteralString
+from typing import cast as type_cast
 
 import psycopg
 from pgvector.sqlalchemy import HALFVEC, VECTOR
@@ -135,7 +136,7 @@ def run(
     ef_search: Sequence[int],
     m: int,
     ef_construction: int,
-    stats: Callable[..., Any],
+    stats: Callable[[Sequence[float]], dict[str, float]],
 ) -> AnnResult:
     embedder = build_embedder(settings)  # the API's own, so queries match the stored vectors
     model = embedder.name
@@ -155,7 +156,8 @@ def run(
         def time_all(
             search: Callable[[Query, Viewer], list[int]],
         ) -> tuple[dict[str, float], list[list[int]]]:
-            times, results = [], []
+            times: list[float] = []
+            results: list[list[int]] = []
             for r in range(runs):
                 for q in queries:
                     began = time.perf_counter()
@@ -270,8 +272,9 @@ def _uses_index(
         k: "[" + ",".join(map(str, v)) + "]" if isinstance(v, list) else v
         for k, v in compiled.params.items()
     }
-    # The session's own DB-API connection, so the plan sees the uncommitted index.
+    # SQLAlchemy supplies the SQL; user values remain bound separately in params.
+    # The session's own connection lets EXPLAIN see the uncommitted index.
     with _driver(session).cursor() as cur:
-        cur.execute(f"EXPLAIN {compiled}", params)
+        cur.execute(type_cast(LiteralString, f"EXPLAIN {compiled}"), params)
         plan = cur.fetchall()
     return any("perf_ann" in row[0] for row in plan)

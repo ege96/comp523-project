@@ -3,9 +3,10 @@ size it by. The worker calls `ensure` at startup and after each indexing job; it
 check when the index already exists, and takes minutes the first time on a large archive."""
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 from sqlalchemy import Engine, func, select, text
+from sqlalchemy.sql.elements import ColumnElement
 from swayambhu_core import vector_index
 from swayambhu_core.models import ChunkEmbeddingRow
 
@@ -15,7 +16,7 @@ log = logging.getLogger(__name__)
 def stored_dimensions(engine: Engine, model: str) -> int | None:
     with engine.connect() as connection:
         return connection.scalar(
-            select(func.vector_dims(ChunkEmbeddingRow.embedding))
+            select(cast("ColumnElement[int]", func.vector_dims(ChunkEmbeddingRow.embedding)))
             .where(ChunkEmbeddingRow.model == model)
             .limit(1)
         )

@@ -9,7 +9,7 @@ import json
 import re
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -51,7 +51,7 @@ _liveness: ContextVar[_Liveness | None] = ContextVar("audio_liveness", default=N
 
 
 @contextmanager
-def supervised(heartbeat: Callable[[], None], timeout_seconds: float) -> Iterator[None]:
+def supervised(heartbeat: Callable[[], None], timeout_seconds: float) -> Generator[None]:
     """Within this block every FFmpeg and FFprobe run calls `heartbeat` periodically and is
     stopped after `timeout_seconds`. The runner wraps each job in it."""
     token = _liveness.set(_Liveness(heartbeat, timeout_seconds))
