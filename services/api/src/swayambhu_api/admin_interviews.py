@@ -148,6 +148,7 @@ def interview_counts(_admin: CurrentAdmin, session: DbSession) -> InterviewCount
         .group_by(InterviewRow.status, InterviewRow.visibility)
         .order_by(InterviewRow.status, InterviewRow.visibility)
     ).all()
+    session.close()
     return InterviewCounts(
         items=[
             InterviewCount.model_validate({"status": s, "visibility": v, "count": n})
@@ -162,7 +163,8 @@ def list_jobs(interview_id: uuid.UUID, _admin: CurrentAdmin, session: DbSession)
     interview_or_404(session, interview_id)
     rows = session.scalars(
         select(JobRow).where(JobRow.interview_id == interview_id).order_by(JobRow.id)
-    )
+    ).all()
+    session.close()
     return JobList(items=[Job.model_validate(j) for j in rows])
 
 

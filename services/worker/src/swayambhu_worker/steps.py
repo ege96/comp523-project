@@ -232,13 +232,14 @@ def transcribe(
     rows: list[SegmentRow] = []
     with store.local_copy(media.storage_key) as source, tempfile.TemporaryDirectory() as tmp:
         total_ms = audio.duration_ms(source)
-        pieces = audio.plan_pieces(total_ms, audio.loudness(source))
+        wav = Path(tmp) / "audio.wav"
+        pieces = audio.plan_pieces(total_ms, audio.loudness(source, wav))
 
         def hear(index: int) -> list[TranscribedSegment]:
             piece = pieces[index]
             clip_path = Path(tmp) / f"piece-{index:05d}.flac"
             try:
-                audio.cut(source, piece, clip_path)
+                audio.cut(wav, piece, clip_path)
                 clip = AudioClip(clip_path, piece.end_ms - piece.start_ms)
                 return _transcribe_piece(providers.transcriber, clip, hints)
             finally:

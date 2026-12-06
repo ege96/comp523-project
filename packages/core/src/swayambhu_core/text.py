@@ -6,11 +6,24 @@ import unicodedata
 from swayambhu_core.models import SegmentRow
 
 
+class _Separators(dict[int, str]):
+    """A `str.translate` table turning punctuation, spaces and controls into spaces."""
+
+    def __missing__(self, code: int) -> str:
+        char = chr(code)
+        self[code] = mapped = " " if unicodedata.category(char)[0] in "PZC" else char
+        return mapped
+
+
+# Filled as characters are met: admin transcript pages fingerprint every line.
+_SEPARATORS = _Separators()
+
+
 def translation_fingerprint(text: str) -> str:
     """A hash of the words alone: case, spacing and punctuation (the Devanagari danda
     included) don't change it, so tidying those doesn't trigger a new translation."""
     normalized = unicodedata.normalize("NFC", text).casefold()
-    words = "".join(" " if unicodedata.category(c)[0] in "PZC" else c for c in normalized)
+    words = normalized.translate(_SEPARATORS)
     return hashlib.sha256(" ".join(words.split()).encode()).hexdigest()
 
 

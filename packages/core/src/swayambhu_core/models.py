@@ -402,5 +402,13 @@ class JobRow(Base):
             postgresql_where=text("state = 'queued'"),
         ),
         Index("jobs_queued_idx", "run_after", postgresql_where=text("state = 'queued'")),
+        # `jobs.claim` and `reap_stale` look only at unfinished jobs, among many done ones.
+        Index(
+            "jobs_active_idx",
+            priority.desc(),
+            "run_after",
+            "id",
+            postgresql_where=text("state IN ('queued', 'running')"),
+        ),
         Index("jobs_interview_id_idx", "interview_id"),
     )

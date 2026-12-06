@@ -56,11 +56,13 @@ class SqlAlchemyAdminStore:
         self._session = session
 
     def get_by_identity(self, provider: str, subject: str) -> Admin | None:
-        row = self._session.scalars(
-            select(AdminRow).where(
-                AdminRow.auth_provider == provider, AdminRow.auth_subject == subject
-            )
-        ).one_or_none()
+        # Ends the transaction, so sign-in holds no connection while the route awaits a thread.
+        with self._session:
+            row = self._session.scalars(
+                select(AdminRow).where(
+                    AdminRow.auth_provider == provider, AdminRow.auth_subject == subject
+                )
+            ).one_or_none()
         return _admin(row)
 
     def claim_by_email(self, email: str, provider: str, subject: str) -> Admin | None:

@@ -97,6 +97,8 @@ def replace_in_transcript(
         .with_for_update()
     ).all()
 
+    # One value rather than func.now() per row, which would stop SQLAlchemy batching the updates.
+    now = session.scalar(select(func.now()))
     changed: list[SegmentRow] = []
     skipped = 0
     for segment in segments:
@@ -125,7 +127,7 @@ def replace_in_transcript(
             segment.edited_by = segment.edited_at = None
         else:
             segment.edited_by = admin.id
-            segment.edited_at = func.now()
+            segment.edited_at = now
         changed.append(segment)
 
     if changed:
@@ -140,7 +142,7 @@ def replace_in_transcript(
             "admin %s replaced text in %d lines of interview %s",
             admin.id, len(changed), interview_id,
         )  # fmt: skip
-        # edited_at was set by the database: read every changed line back in one query.
+        # The database recomputes the generated text columns: read the lines back in one query.
         changed = list(
             session.scalars(
                 select(SegmentRow)
