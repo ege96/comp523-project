@@ -78,6 +78,9 @@ export const interviewQueries = {
           token: await viewer.getToken(),
           signal,
         }),
+      // A long transcript is a large download, so returning to the tab mustn't repeat it.
+      staleTime: 10 * 60_000,
+      refetchOnWindowFocus: false,
     }),
 };
 
