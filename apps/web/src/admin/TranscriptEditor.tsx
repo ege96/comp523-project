@@ -162,7 +162,7 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
     const i = shown.findIndex((line) => line.seq === seq);
     const next = move === "next" ? shown[i + 1] : undefined;
     if (!next) refocus.current = seq;
-    // A save can finish after another line was opened; leave that one open.
+    // A late save must not close a line opened after it.
     setEditing((open) => (open === seq ? (next?.seq ?? null) : open));
   };
 
@@ -279,7 +279,6 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
       </Stack>
     ) : null;
 
-  // A failed refresh keeps the loaded lines, and any open edit, on screen.
   const lines =
     isError && !data ? (
       <Alert severity="error">The transcript couldn&apos;t be loaded.</Alert>

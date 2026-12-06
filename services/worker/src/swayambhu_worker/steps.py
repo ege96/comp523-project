@@ -68,9 +68,8 @@ _LANGUAGE_ALIASES = {
 
 PLAYBACK_FAILED = "Playback copy failed"
 
-# Waits before trying one piece again, so a passing provider error doesn't throw away the
-# pieces already heard. The lease isn't renewed meanwhile: keep the waits plus one request
-# timeout per try well under JOB_LEASE_SECONDS.
+# The lease isn't renewed during these waits: keep them plus one request timeout per try well
+# under JOB_LEASE_SECONDS.
 PIECE_RETRY_SECONDS = (2.0, 8.0)
 _sleep = time.sleep  # tests replace it
 
@@ -170,9 +169,8 @@ def _in_order[T, R](work: Callable[[T], R], items: Sequence[T], at_once: int) ->
     Transcription waits on the provider, not the CPU, so pieces overlap well. Only `at_once`
     pieces are cut or in flight at a time, which bounds the temporary files. The first error
     stops the rest: queued pieces are cancelled and running ones finish before it is raised.
-    The caller's thread does everything else (the database, heartbeats between results).
-    Each item runs in a copy of the caller's context, so FFmpeg in a thread keeps the time
-    limit and heartbeat of `audio.supervised`; the heartbeat opens its own session.
+    The caller's thread does everything else (the database, heartbeats). Items run in a copy
+    of the caller's context, so FFmpeg keeps the time limit and heartbeat of `supervised`.
     """
     at_once = max(1, at_once)
     upcoming = iter(items)

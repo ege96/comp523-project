@@ -233,8 +233,8 @@ def test_status_filter_never_shows_visitors_private_interviews(
 @pytest.mark.parametrize(
     "url",
     [
-        "/api/search?q=a%00b",  # Postgres text can't hold a NUL character
-        f"/api/interviews?offset={10**20}",  # past a 64-bit integer
+        "/api/search?q=a%00b",
+        f"/api/interviews?offset={10**20}",
         f"/api/search?q=lamp&interviewee={10**20}",
     ],
 )

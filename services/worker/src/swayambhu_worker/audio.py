@@ -32,8 +32,7 @@ class AudioError(Exception):
 
 
 class TransientMediaError(Exception):
-    """FFmpeg or FFprobe was killed (say out of memory) or the disk filled up. The file may
-    be fine, so retrying can help."""
+    """FFmpeg or FFprobe was killed or the disk filled up. Retrying can help."""
 
 
 class MediaTimeoutError(Exception):
@@ -94,7 +93,6 @@ def _run(args: list[str], heartbeat: Callable[[], None] | None = None) -> str:
             proc.kill()
             raise
     if proc.returncode != 0:
-        # A negative return code means a signal ended it.
         transient = proc.returncode < 0 or "No space left on device" in stderr
         error = TransientMediaError if transient else AudioError
         raise error(f"{args[0]} failed ({proc.returncode}): {stderr.strip()[-500:]}")
@@ -225,7 +223,7 @@ def make_playback(
     video_stream = _motion_video_stream(source)
     if video_stream is not None:
         target = target_stem.with_suffix(".mp4")
-        # The height is rounded down to even: libx264 refuses odd sizes in yuv420p.
+        # Even height: libx264 refuses odd sizes in yuv420p.
         video = [
             "-map", f"0:{video_stream}", "-map", "0:a:0?", "-c:v", "libx264",
             "-preset", "veryfast", "-crf", "26",

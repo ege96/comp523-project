@@ -192,7 +192,7 @@ def test_resumed_upload_queues_processing_and_publishing_shows_it_to_visitors(
         ({}, {"Upload-Length": str(3 * len(RECORDING))}, 413),
         ({}, {"Upload-Length": "0"}, 400),
         ({}, {"Upload-Length": "-5"}, 400),
-        ({}, {"Upload-Defer-Length": "1"}, 400),  # a later length would skip the checks
+        ({}, {"Upload-Defer-Length": "1"}, 400),
         ({}, {"Upload-Defer-Length": "1", "Upload-Length": ""}, 400),
         ({}, {"Upload-Concat": "partial"}, 400),
     ],
@@ -336,8 +336,7 @@ def test_bytes_from_a_refused_patch_never_reach_the_recording(
     location = create(client).headers["location"]
     uid = location.rsplit("/", 1)[1]
     assert send(client, location, 0, RECORDING[:50_000]).status_code == 204
-    # What a PATCH refused part-way leaves: a piece taken in before the refusal (tuspyserver
-    # checks each piece against Upload-Length only as it arrives), never counted.
+    # What a PATCH refused part-way leaves: a piece taken in before the refusal, never counted.
     asyncio.run(uploads.storage.append(uid, b"X" * 8))
 
     assert send(client, location, 50_000, RECORDING[50_000:]).status_code == 204

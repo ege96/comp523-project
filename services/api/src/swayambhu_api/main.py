@@ -57,8 +57,7 @@ app.include_router(live_router)
 
 @app.exception_handler(DataError)
 async def invalid_value(_request: Request, _exc: DataError) -> JSONResponse:
-    """A value the database can't take, such as a NUL character in text or an integer past
-    64 bits, is the client's mistake rather than a server error."""
+    """Values Postgres can't take (a NUL character, an integer past 64 bits) are client errors."""
     return JSONResponse({"detail": "A value in the request is invalid"}, status_code=422)
 
 

@@ -68,7 +68,7 @@ def setup_logging(log_format: LogFormat, level: str = "INFO") -> None:
         logger.handlers = []
         logger.propagate = True
     logging.getLogger("uvicorn.access").disabled = True
-    # Its INFO lines include each upload's metadata: titles and interviewees' names.
+    # Its INFO lines include upload metadata: titles and interviewees' names.
     logging.getLogger("tuspyserver").setLevel(logging.WARNING)
 
 

@@ -105,7 +105,6 @@ describe("app shell and sign-in", () => {
     const realNow = Date.now.bind(Date);
     let minutes = 0;
     const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + minutes * 60_000);
-    // Returning to the tab after the check has gone stale asks again.
     const comeBack = async () => {
       minutes += 6;
       const before = checks();

@@ -159,7 +159,6 @@ describe("transcript editor", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("status")).toBeTruthy();
-    // Without live updates, the transcript is re-read after the save.
     await vi.waitFor(() => {
       expect(reads()).toBe(before + 1);
     });
@@ -230,7 +229,6 @@ describe("transcript editor", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Edit line at 0:00" }, SLOW));
     const original = screen.getByRole("textbox", { name: "Original" });
     fireEvent.change(original, { target: { value: "Typed A" } });
-    // A failed save re-reads the transcript, which now fails too.
     routes[`${base}/transcript`] = { status: 502, body: {} };
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await new Promise((resolve) => setTimeout(resolve, 100));

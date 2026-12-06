@@ -89,7 +89,7 @@ export function AuthProvider({
     staleTime: 5 * 60_000,
   });
 
-  // A failed background re-check keeps the known role, so a brief outage doesn't close admin pages.
+  // A failed re-check keeps the known role, so an outage doesn't close admin pages.
   const role = roleQuery.data ?? (roleQuery.isError ? "error" : "checking");
   const state: AuthState = useMemo(
     () =>

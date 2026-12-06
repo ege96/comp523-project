@@ -147,7 +147,6 @@ type Entry = {
 };
 
 async function filesIn(entry: Entry): Promise<File[]> {
-  // What can't be read is skipped, so the rest of the drop is still added.
   if (entry.isFile && entry.file) {
     const read = entry.file.bind(entry);
     return new Promise<File[]>((ok) => {

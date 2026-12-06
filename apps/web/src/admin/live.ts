@@ -83,7 +83,6 @@ function refreshInterviews(queryClient: QueryClient, viewer: Viewer, ids: Iterab
     ["interviews", key, "list"],
   ];
   for (const id of ids) keys.push(["interviews", key, id]);
-  // Restarts a fetch already running: it may have read the data from before this change.
   return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
 }
 

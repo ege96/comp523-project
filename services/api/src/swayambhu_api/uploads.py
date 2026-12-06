@@ -317,14 +317,9 @@ def storage_space(_admin: CurrentAdmin, settings: SettingsDep) -> StorageSpace:
 
 
 class UploadStorage(LocalFileStorage):
-    """tuspyserver's local storage, changed so a PATCH never counts bytes that aren't on disk.
-
-    The stock class buffers the whole PATCH body in memory, and when writing it fails (a full
-    volume) tuspyserver still advances the offset and may finish the upload: a truncated
-    original. Here each piece goes straight to the file, a failed write refuses the PATCH
-    without counting anything, and taking the upload's lock trims the file back to its saved
-    offset, dropping whatever a refused or interrupted PATCH left past it.
-    """
+    """tuspyserver advances the offset even when writing fails, which can finish a truncated
+    original. Here a failed write refuses the PATCH, and taking the lock trims the file to the
+    saved offset, dropping bytes a refused or interrupted PATCH left past it."""
 
     @asynccontextmanager
     async def lock(self, uid: str) -> AsyncIterator[None]:  # type: ignore[override]

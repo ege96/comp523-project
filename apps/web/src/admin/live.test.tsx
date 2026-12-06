@@ -203,7 +203,6 @@ describe("the admin page with live updates", () => {
     };
   }
 
-  /** Waits for a change's batched refresh to ask for the transcript. */
   const readStarted = (page: { reads: () => number }, count: number) =>
     vi.waitFor(() => {
       expect(page.reads()).toBe(count);

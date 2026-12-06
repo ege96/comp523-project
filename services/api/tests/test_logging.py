@@ -147,7 +147,6 @@ def test_setup_logging_json(capsys: pytest.CaptureFixture[str]) -> None:
     setup_logging("json", "info")
     logging.getLogger("uvicorn.error").info("started")
     logging.getLogger("uvicorn.access").info("should be off")
-    # tuspyserver's INFO lines carry upload metadata: titles and interviewees' names.
     logging.getLogger("tuspyserver.routes.core").info("HEAD 1: info={'title': 'Dawn'}")
     lines = capsys.readouterr().out.splitlines()
     assert [json.loads(line)["message"] for line in lines] == ["started"]

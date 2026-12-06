@@ -156,7 +156,7 @@ export function useUpdateInterview(interviewId: string) {
 
 /** Refreshes what a saved transcript edit changes: public transcript, jobs and search. */
 function refreshAfterTextEdit(queryClient: QueryClient, viewer: Viewer, interviewId: string) {
-  // Replaces any fetch cancelled for the save. Not awaited: the saved lines already show.
+  // Replaces a read cancelled by the save; not awaited, as the saved lines already show.
   void queryClient.invalidateQueries({
     queryKey: adminQueries.transcript(viewer, interviewId).queryKey,
   });
@@ -202,7 +202,7 @@ export function useEditSegment(interviewId: string) {
       patchSegment(await viewer.getToken(), interviewId, seq, edit),
     onSuccess: async (saved) => {
       const { queryKey } = adminQueries.transcript(viewer, interviewId);
-      // A fetch still running may have read the old line, and would overwrite the saved one.
+      // A read still running may hold the old line and would overwrite the saved one.
       await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData(
         queryKey,
@@ -247,7 +247,6 @@ export function useReplaceText(interviewId: string) {
       if (items.length === 0) return;
       const changed = new Map(items.map((line) => [line.seq, line]));
       const { queryKey } = adminQueries.transcript(viewer, interviewId);
-      // As for a single line: an older fetch must not overwrite the replaced text.
       await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData(
         queryKey,
