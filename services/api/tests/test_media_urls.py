@@ -23,3 +23,8 @@ def test_a_link_lasts_at_least_the_ttl_and_at_most_one_step_longer() -> None:
         assert now + SETTINGS.media_url_ttl_seconds <= expires
         assert expires < now + SETTINGS.media_url_ttl_seconds + STEP
         assert expires % STEP == 0
+
+
+def test_a_non_ascii_signature_is_refused_not_an_error() -> None:
+    expires = media_urls.signed_url(SETTINGS, 7, "public")[1]
+    assert not media_urls.is_valid(SETTINGS, 7, expires, "public", "é")

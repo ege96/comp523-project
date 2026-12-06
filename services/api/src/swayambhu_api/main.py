@@ -2,9 +2,11 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Response, status
+from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import DataError
 
 from swayambhu_api.admin_interviews import router as admin_interviews_router
 from swayambhu_api.auth import CurrentAdmin
@@ -51,6 +53,13 @@ app.include_router(transcript_replace_router)
 app.include_router(uploads_router, dependencies=[Depends(require_upload_admin)])
 app.include_router(space_router)
 app.include_router(live_router)
+
+
+@app.exception_handler(DataError)
+async def invalid_value(_request: Request, _exc: DataError) -> JSONResponse:
+    """A value the database can't take, such as a NUL character in text or an integer past
+    64 bits, is the client's mistake rather than a server error."""
+    return JSONResponse({"detail": "A value in the request is invalid"}, status_code=422)
 
 
 class LivenessResponse(BaseModel):

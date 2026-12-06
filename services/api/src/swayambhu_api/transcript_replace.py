@@ -113,6 +113,9 @@ def replace_in_transcript(
         if body.field == "original":
             segment.original_edited = _merged(segment.original_machine, new)
         else:
+            if segment.english_edited is None:
+                # Edited from the machine English, so made against the same original.
+                segment.english_edit_source_hash = segment.english_source_hash
             segment.english_edited = _merged(segment.english_machine, new)
             if segment.english_edited is None:
                 segment.english_edit_source_hash = None

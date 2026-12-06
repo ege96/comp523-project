@@ -103,8 +103,12 @@ def update_interview(
     if update.title is not None:
         interview.title = update.title
     if "interviewee_id" in sent:
+        # Key-share locked, so deleting the last other interview of this person waits for
+        # this commit and then sees that the person is named here.
         if update.interviewee_id is not None and not session.scalar(
-            select(exists().where(IntervieweeRow.id == update.interviewee_id))
+            select(IntervieweeRow.id)
+            .where(IntervieweeRow.id == update.interviewee_id)
+            .with_for_update(key_share=True)
         ):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown interviewee")
         interview.interviewee_id = update.interviewee_id
@@ -241,8 +245,16 @@ def rerun(interview_id: uuid.UUID, body: Rerun, _admin: CurrentAdmin, session: D
             sync_interview_languages(session, interview.id)
         interview.translation_status = "pending"
     if body.step != "playback":
+        # Indexing again after a failed translation keeps its message, so admins still see
+        # why there is no English: the index step doesn't replace it.
+        keep_detail = (
+            body.step == "index"
+            and interview.translation_status == "failed"
+            and interview.status != "processing"
+        )
         interview.status = "processing"
-        interview.status_detail = _WAITING[body.step]
+        if not keep_detail:
+            interview.status_detail = _WAITING[body.step]
     jobs.enqueue(session, kind, interview_id, jobs.Priority.ADMIN)
     session.commit()
 
@@ -294,7 +306,11 @@ def delete_interview(
     interviewee_id = interview.interviewee_id
     session.execute(delete(InterviewRow).where(InterviewRow.id == interview_id))
     if interviewee_id is not None:
-        # Names aren't unique, so a person no interview names is just a dangling name.
+        # Names aren't unique, so a person no interview names is just a dangling name. Locked
+        # first, so the check below runs after any concurrent assignment of them commits.
+        session.execute(
+            select(IntervieweeRow.id).where(IntervieweeRow.id == interviewee_id).with_for_update()
+        )
         session.execute(
             delete(IntervieweeRow).where(
                 IntervieweeRow.id == interviewee_id,

@@ -59,4 +59,7 @@ def signed_url(
 def is_valid(settings: Settings, media_id: int, expires: int, scope: Scope, sig: str) -> bool:
     if expires < time.time():
         return False
-    return hmac.compare_digest(sig, _signature(settings, media_id, expires, scope))
+    # As bytes: compare_digest raises on a str with non-ASCII characters.
+    return hmac.compare_digest(
+        sig.encode(), _signature(settings, media_id, expires, scope).encode()
+    )

@@ -289,3 +289,62 @@ def _wait_until_blocked(session: Session) -> None:
         session.rollback()
         time.sleep(0.02)
     pytest.fail("the change never waited for the delete")
+
+
+def test_an_interviewee_just_given_to_another_interview_stays(
+    admin_client: TestClient, clean: None, db_session: Session, settings: Settings
+) -> None:
+    """Deleting the last committed interview of a person while another admin's change names
+    them in a second interview keeps the person, rather than clearing that change."""
+    person = IntervieweeRow(display_name="Maya")
+    db_session.add(person)
+    db_session.flush()
+    deleted = _add_interview(db_session, settings, person=person, visibility="private")
+    other = _add_interview(db_session, settings, person=None, visibility="private")
+    db_session.commit()
+    responses: list[Any] = []
+
+    with new_session(settings) as assigning:
+        assigning.get_one(InterviewRow, other).interviewee_id = person.id
+        assigning.flush()
+
+        waiting = threading.Thread(
+            target=lambda: responses.append(admin_client.delete(f"/api/interviews/{deleted}"))
+        )
+        waiting.start()
+        _wait_until_blocked(db_session)
+        assigning.commit()
+        waiting.join(timeout=10)
+
+    assert [r.status_code for r in responses] == [204]
+    db_session.expire_all()
+    assert db_session.get_one(InterviewRow, other).interviewee_id == person.id
+
+
+def test_naming_an_interviewee_who_is_being_deleted_is_422(
+    admin_client: TestClient, clean: None, db_session: Session, settings: Settings
+) -> None:
+    person = IntervieweeRow(display_name="Maya")
+    db_session.add(person)
+    db_session.flush()
+    other = _add_interview(db_session, settings, person=None, visibility="private")
+    db_session.commit()
+    responses: list[Any] = []
+
+    with new_session(settings) as deleting:
+        deleting.execute(
+            select(IntervieweeRow.id).where(IntervieweeRow.id == person.id).with_for_update()
+        )
+        deleting.execute(delete(IntervieweeRow).where(IntervieweeRow.id == person.id))
+
+        def name_them() -> None:
+            path = f"/api/interviews/{other}"
+            responses.append(admin_client.patch(path, json={"interviewee_id": person.id}))
+
+        waiting = threading.Thread(target=name_them)
+        waiting.start()
+        _wait_until_blocked(db_session)
+        deleting.commit()
+        waiting.join(timeout=10)
+
+    assert [r.status_code for r in responses] == [422]

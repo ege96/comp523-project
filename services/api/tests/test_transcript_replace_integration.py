@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from swayambhu_core import jobs
 from swayambhu_core.models import AdminRow, InterviewRow, JobRow, SegmentRow
+from swayambhu_core.text import english_edit_is_stale, translation_fingerprint
 
 from swayambhu_api.admins import Admin
 from swayambhu_api.auth import require_admin
@@ -223,3 +224,21 @@ def test_unknown_interview_is_404_and_transcribing_is_409(
     db_session.commit()
     assert client.post(path(interviews["public"]), json=body).status_code == 409
     assert all(r.english_edited is None for r in lines(db_session, interviews["public"]))
+
+
+def test_replacing_in_retranslated_english_does_not_flag_it_for_checking(
+    client: TestClient, db_session: Session, admin: Admin, interviews: dict[str, uuid.UUID]
+) -> None:
+    interview_id = interviews["private"]
+    # The original was corrected and the English already re-translated from the correction.
+    line = lines(db_session, interview_id)[0]
+    line.original_edited = "स्वयम्भू"
+    line.english_source_hash = translation_fingerprint("स्वयम्भू")
+    db_session.commit()
+
+    body = {"find": "swayambu", "replace": "Swayambhu", "field": "english"}
+    res = signed_in(client, admin).post(path(interview_id), json=body)
+    assert res.status_code == 200, res.text
+    [line] = [r for r in lines(db_session, interview_id) if r.seq == 0]
+    assert line.english_edited == "Swayambhu at dawn"
+    assert not english_edit_is_stale(line)
