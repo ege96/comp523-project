@@ -8,7 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, event, func, select, text, update
 from swayambhu_core import jobs
 from swayambhu_core.models import InterviewRow, JobRow, MediaFileRow, SegmentRow
 from swayambhu_core.recordings import interview_prefix
@@ -233,3 +233,31 @@ def test_admin_work_first_then_one_interview_at_a_time(
         *[(first, kind) for kind in steps],
         *[(second, kind) for kind in steps if kind != "playback"],
     ]
+
+
+def test_claiming_does_not_scan_finished_jobs(
+    new_session: SessionFactory, store: LocalMediaStore, tmp_path: Path
+) -> None:
+    interview_id, _ = start(new_session, store, tmp_path)
+    with new_session() as session:
+        session.execute(
+            text(
+                "INSERT INTO jobs (kind, interview_id, state) "
+                "SELECT 'index', :id, 'done' FROM generate_series(1, 20000)"
+            ),
+            {"id": interview_id},
+        )
+        session.execute(text("ANALYZE jobs"))
+        session.commit()
+
+        connection = session.connection()
+        sent: list[tuple[str, dict[str, object]]] = []
+        event.listen(
+            connection, "before_cursor_execute", lambda *args: sent.append((args[2], args[3]))
+        )
+        assert jobs.claim(session, LEASE) is not None
+        statement, parameters = sent[0]
+        rows = connection.exec_driver_sql(f"EXPLAIN {statement}", parameters)
+        plan = "\n".join(row[0] for row in rows)
+    assert "jobs_active_idx" in plan, plan
+    assert "Seq Scan on jobs" not in plan, plan
