@@ -54,11 +54,16 @@ class LocalMediaStore:
         target = self._path(key)
         target.parent.mkdir(parents=True, exist_ok=True)
         partial = target.with_name(target.name + ".partial")
-        if move:
-            shutil.move(source, partial)  # a rename when both are on the same volume
-        else:
-            shutil.copyfile(source, partial)
-        partial.replace(target)  # atomic, so readers never see half a file
+        try:
+            if move:
+                shutil.move(source, partial)  # a rename when both are on the same volume
+            else:
+                shutil.copyfile(source, partial)
+            partial.replace(target)  # atomic, so readers never see half a file
+        finally:
+            # Not if a move already consumed the source: the partial is then the only copy.
+            if source.exists():
+                partial.unlink(missing_ok=True)
 
     def put_keeping_source(self, key: str, source: Path) -> None:
         """Store `source` under `key`, replacing anything already there, and leave `source`

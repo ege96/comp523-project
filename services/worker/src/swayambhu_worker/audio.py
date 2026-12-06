@@ -31,6 +31,11 @@ class AudioError(Exception):
     """FFmpeg couldn't read the file: not audio, or corrupt. Retrying won't help."""
 
 
+class TransientMediaError(Exception):
+    """FFmpeg or FFprobe was killed (say out of memory) or the disk filled up. The file may
+    be fine, so retrying can help."""
+
+
 class MediaTimeoutError(Exception):
     """FFmpeg or FFprobe ran past its time limit and was stopped."""
 
@@ -64,7 +69,9 @@ def supervised(heartbeat: Callable[[], None], timeout_seconds: float) -> Iterato
 def _run(args: list[str], heartbeat: Callable[[], None] | None = None) -> str:
     """Run FFmpeg or FFprobe. Long runs call `heartbeat` (or the one from `supervised`) every
     HEARTBEAT_SECONDS so the job keeps its lease, and are killed at the time limit. The
-    process is also killed if the heartbeat raises, say because the job was taken over."""
+    process is also killed if the heartbeat raises, say because the job was taken over.
+
+    Returns stdout only: FFprobe can print decode warnings to stderr and still succeed."""
     live = _liveness.get()
     beat = heartbeat or (live.heartbeat if live else None)
     limit = live.timeout_seconds if live else DEFAULT_TIMEOUT_SECONDS
@@ -87,8 +94,11 @@ def _run(args: list[str], heartbeat: Callable[[], None] | None = None) -> str:
             proc.kill()
             raise
     if proc.returncode != 0:
-        raise AudioError(f"{args[0]} failed: {stderr.strip()[-500:]}")
-    return stdout + stderr
+        # A negative return code means a signal ended it.
+        transient = proc.returncode < 0 or "No space left on device" in stderr
+        error = TransientMediaError if transient else AudioError
+        raise error(f"{args[0]} failed ({proc.returncode}): {stderr.strip()[-500:]}")
+    return stdout
 
 
 def duration_ms(path: Path) -> int:
@@ -215,10 +225,11 @@ def make_playback(
     video_stream = _motion_video_stream(source)
     if video_stream is not None:
         target = target_stem.with_suffix(".mp4")
+        # The height is rounded down to even: libx264 refuses odd sizes in yuv420p.
         video = [
             "-map", f"0:{video_stream}", "-map", "0:a:0?", "-c:v", "libx264",
             "-preset", "veryfast", "-crf", "26",
-            "-vf", "scale=-2:'min(720,ih)'", "-pix_fmt", "yuv420p",
+            "-vf", "scale=-2:'trunc(min(720,ih)/2)*2'", "-pix_fmt", "yuv420p",
             "-force_key_frames", f"expr:gte(t,n_forced*{KEYFRAME_SECONDS})",
         ]  # fmt: skip
         content_type = "video/mp4"

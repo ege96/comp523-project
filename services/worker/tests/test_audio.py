@@ -1,11 +1,12 @@
 import subprocess
+import threading
 import time
 from pathlib import Path
 
 import pytest
 from audio_helpers import SPEECH_AND_PAUSES, make_audio
 
-from swayambhu_worker import audio
+from swayambhu_worker import audio, steps
 from swayambhu_worker.audio import AudioError, Span, plan_pieces
 
 # Loud speech over constant background noise (never silent), dipping at 12 s and 27 s.
@@ -135,6 +136,70 @@ def test_a_slow_media_command_keeps_the_lease_then_stops_at_the_deadline(
         audio._run(["sleep", "30"])
     assert time.monotonic() - began < 5
     assert len(beats) >= 2
+
+
+def test_warnings_from_a_readable_file_dont_make_it_unreadable(tmp_path: Path) -> None:
+    whole = tmp_path / "whole.ts"
+    subprocess.run(  # noqa: S603
+        [  # noqa: S607
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25:duration=6",
+            "-f", "lavfi", "-i", "sine=duration=6", "-c:v", "libx264", "-g", "50",
+            "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(whole),
+        ],
+        check=True,
+    )  # fmt: skip
+    data = whole.read_bytes()
+    source = tmp_path / "cut.ts"  # starts mid-GOP, at a packet boundary
+    source.write_bytes(data[len(data) // 10 // 188 * 188 :])
+    probe = subprocess.run(  # noqa: S603
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", str(source)],  # noqa: S607
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert probe.stderr  # the case under test: warnings, yet success
+    assert audio.duration_ms(source) > 3_000
+    assert audio.has_video(source)
+
+
+def test_playback_copy_of_odd_sized_video_has_even_sides(tmp_path: Path) -> None:
+    source = tmp_path / "odd.mkv"
+    subprocess.run(  # noqa: S603
+        [  # noqa: S607
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-f", "lavfi", "-i", "testsrc=size=641x479:rate=10:duration=1,format=yuv444p",
+            "-c:v", "ffv1", str(source),
+        ],
+        check=True,
+    )  # fmt: skip
+    made, _ = audio.make_playback(source, tmp_path / "playback")
+    probe = subprocess.run(  # noqa: S603
+        ["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries",  # noqa: S607
+         "stream=width,height,pix_fmt", "-of", "csv=p=0", str(made)],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    width, height, pix_fmt = probe.stdout.strip().split(",")
+    assert (int(height), int(width) % 2, pix_fmt) == (478, 0, "yuv420p")
+
+
+@pytest.mark.parametrize("script", ["kill -9 $$", "echo 'x: No space left on device' >&2; exit 1"])
+def test_a_killed_command_or_a_full_disk_is_not_blamed_on_the_file(script: str) -> None:
+    with pytest.raises(audio.TransientMediaError):
+        audio._run(["sh", "-c", script])
+
+
+def test_media_commands_in_pool_threads_stay_supervised(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(audio, "HEARTBEAT_SECONDS", 0.1)
+    beats: list[int] = []
+
+    def slow(_: int) -> None:
+        with pytest.raises(audio.MediaTimeoutError):
+            audio._run(["sleep", "30"])
+
+    with audio.supervised(lambda: beats.append(threading.get_ident()), 0.5):
+        began = time.monotonic()
+        list(steps._in_order(slow, range(2), 2))
+    assert time.monotonic() - began < 5
+    assert beats and threading.get_ident() not in beats
 
 
 def test_unreadable_audio_is_an_audio_error(tmp_path: Path) -> None:
