@@ -237,7 +237,8 @@ def _can_copy_audio(path: Path) -> bool:
     return (
         stream.get("codec_name") == "aac"
         and stream.get("profile") == "LC"
-        and 0 < int(stream.get("bit_rate", 0)) <= MAX_COPY_BIT_RATE
+        and str(stream.get("bit_rate", "")).isdigit()
+        and 0 < int(stream["bit_rate"]) <= MAX_COPY_BIT_RATE
     )
 
 

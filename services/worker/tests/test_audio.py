@@ -1,3 +1,4 @@
+import json
 import subprocess
 import threading
 import time
@@ -304,3 +305,14 @@ def test_unreadable_audio_is_an_audio_error(tmp_path: Path) -> None:
         audio.duration_ms(junk)
     with pytest.raises(AudioError):
         audio.loudness(junk)
+
+
+@pytest.mark.parametrize("bit_rate", ["N/A", None])
+def test_aac_without_a_known_bit_rate_is_re_encoded(
+    monkeypatch: pytest.MonkeyPatch, bit_rate: str | None
+) -> None:
+    stream = {"codec_name": "aac", "profile": "LC"}
+    if bit_rate is not None:
+        stream["bit_rate"] = bit_rate
+    monkeypatch.setattr(audio, "_run", lambda *_a, **_k: json.dumps({"streams": [stream]}))
+    assert not audio._can_copy_audio(Path("x.m4a"))

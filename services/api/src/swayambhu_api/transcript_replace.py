@@ -142,7 +142,7 @@ def replace_in_transcript(
             "admin %s replaced text in %d lines of interview %s",
             admin.id, len(changed), interview_id,
         )  # fmt: skip
-        # As the lines are now, in one query.
+        # The database recomputes the generated text columns: read the lines back in one query.
         changed = list(
             session.scalars(
                 select(SegmentRow)
