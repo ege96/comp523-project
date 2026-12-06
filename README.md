@@ -75,8 +75,7 @@ cd ../worker && uv sync && uv run python -m swayambhu_worker   # no HTTP listene
 
 ## Checks
 
-Python uses ty with Ruff annotation checks; see [the migration assessment](docs/type-checking.md)
-for scope, tradeoffs and local commands.
+Python uses ty with Ruff annotation checks.
 
 CI runs on every PR. Treat these as required checks when you set up branch protection:
 

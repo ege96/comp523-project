@@ -1376,7 +1376,7 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-cov", specifier = ">=5" },
     { name = "ruff", specifier = ">=0.6" },
-    { name = "ty", specifier = "==1.2.0" },
+    { name = "ty", specifier = ">=1.2.0" },
 ]
 
 [[package]]
@@ -1401,7 +1401,7 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-cov", specifier = ">=5" },
     { name = "ruff", specifier = ">=0.6" },
-    { name = "ty", specifier = "==1.2.0" },
+    { name = "ty", specifier = ">=1.2.0" },
 ]
 
 [[package]]
@@ -1434,7 +1434,7 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-cov", specifier = ">=5" },
     { name = "ruff", specifier = ">=0.6" },
-    { name = "ty", specifier = "==1.2.0" },
+    { name = "ty", specifier = ">=1.2.0" },
 ]
 
 [[package]]
@@ -1464,7 +1464,7 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-cov", specifier = ">=5" },
     { name = "ruff", specifier = ">=0.6" },
-    { name = "ty", specifier = "==1.2.0" },
+    { name = "ty", specifier = ">=1.2.0" },
 ]
 
 [[package]]
