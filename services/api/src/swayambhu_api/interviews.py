@@ -181,6 +181,7 @@ def list_interviews(
     rows = session.execute(
         query.order_by(InterviewRow.created_at.desc(), InterviewRow.id).limit(limit).offset(offset)
     ).all()
+    session.close()
     return InterviewList(
         items=[InterviewSummary.model_validate(to_summary(i, p, lang)) for i, p, lang in rows],
         total=total,
@@ -215,6 +216,7 @@ def get_interview(
             MediaFileRow.interview_id == interview_id, MediaFileRow.kind == "playback"
         )
     )
+    session.close()
     media = None
     if playback is not None:
         scope: media_urls.Scope = "admin" if viewer.is_admin else "public"
@@ -253,10 +255,27 @@ def list_segments(
     """The whole transcript in playback order. Original and English text are the edited
     versions where an admin has edited them, otherwise the machine output."""
     _visible_interview(session, viewer, interview_id)
-    rows = session.scalars(
-        select(SegmentRow).where(SegmentRow.interview_id == interview_id).order_by(SegmentRow.seq)
+    # Only these columns: full rows carry the search vectors, a large part of a long transcript.
+    rows = (
+        session.execute(
+            select(
+                SegmentRow.seq,
+                SegmentRow.start_ms,
+                SegmentRow.end_ms,
+                SegmentRow.language,
+                SegmentRow.original_text,
+                SegmentRow.english_text,
+                SegmentRow.original_edited.is_not(None).label("original_edited"),
+                SegmentRow.english_edited.is_not(None).label("english_edited"),
+            )
+            .where(SegmentRow.interview_id == interview_id)
+            .order_by(SegmentRow.seq)
+        )
+        .mappings()
+        .all()
     )
-    return SegmentList(items=[to_segment(s) for s in rows])
+    session.close()
+    return SegmentList.model_validate({"items": rows})
 
 
 @router.get(

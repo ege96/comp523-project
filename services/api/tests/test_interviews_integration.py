@@ -5,7 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 from starlette.responses import FileResponse
 from starlette.types import Receive, Scope, Send
@@ -20,6 +20,7 @@ from swayambhu_core.models import (
 from swayambhu_api import media_urls
 from swayambhu_api.config import Settings
 from swayambhu_api.db import get_engine
+from swayambhu_api.interviews import SegmentList, to_segment
 from tests.fakes import ADMIN, as_viewer
 
 pytestmark = pytest.mark.integration
@@ -125,6 +126,47 @@ def test_detail_and_transcript_of_a_public_interview(
         (s["seq"], s["original_text"], s["english_text"], s["original_edited"], s["english_edited"])
         for s in segments
     ] == [(0, "पहिलो", "First", False, False), (1, "दोस्रो", "Second, edited", False, True)]
+
+
+def test_segments_match_the_full_rows_without_loading_search_columns(
+    client: TestClient,
+    interviews: dict[str, InterviewRow],
+    db_session: Session,
+    settings: Settings,
+) -> None:
+    interview_id = interviews["public"].id
+    db_session.add_all(
+        [
+            SegmentRow(
+                interview_id=interview_id, seq=2, start_ms=20_000, end_ms=21_000,
+                original_machine="hm", original_edited="Hmm.",
+            ),
+            SegmentRow(
+                interview_id=interview_id, seq=3, start_ms=21_000, end_ms=22_000,
+                language="ne", original_machine="क", original_edited="ख",
+                english_edited="Added by hand",
+            ),
+        ]
+    )  # fmt: skip
+    db_session.commit()
+    rows = db_session.scalars(
+        select(SegmentRow).where(SegmentRow.interview_id == interview_id).order_by(SegmentRow.seq)
+    )
+    expected = SegmentList(items=[to_segment(r) for r in rows]).model_dump_json()
+
+    statements: list[str] = []
+
+    def record(*args: object) -> None:
+        statements.append(str(args[2]))
+
+    engine = get_engine(settings)
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        res = as_viewer(client).get(f"/api/interviews/{interview_id}/segments")
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert res.content == expected.encode()
+    assert not any("_tsv" in s for s in statements)
 
 
 def test_media_links_stream_with_ranges_and_refuse_tampering(
