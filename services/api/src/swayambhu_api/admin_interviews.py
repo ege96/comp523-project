@@ -103,8 +103,11 @@ def update_interview(
     if update.title is not None:
         interview.title = update.title
     if "interviewee_id" in sent:
+        # Key-share lock: a concurrent delete of this person waits, then sees them named here.
         if update.interviewee_id is not None and not session.scalar(
-            select(exists().where(IntervieweeRow.id == update.interviewee_id))
+            select(IntervieweeRow.id)
+            .where(IntervieweeRow.id == update.interviewee_id)
+            .with_for_update(key_share=True)
         ):
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unknown interviewee")
         interview.interviewee_id = update.interviewee_id
@@ -145,6 +148,7 @@ def interview_counts(_admin: CurrentAdmin, session: DbSession) -> InterviewCount
         .group_by(InterviewRow.status, InterviewRow.visibility)
         .order_by(InterviewRow.status, InterviewRow.visibility)
     ).all()
+    session.close()
     return InterviewCounts(
         items=[
             InterviewCount.model_validate({"status": s, "visibility": v, "count": n})
@@ -159,7 +163,8 @@ def list_jobs(interview_id: uuid.UUID, _admin: CurrentAdmin, session: DbSession)
     interview_or_404(session, interview_id)
     rows = session.scalars(
         select(JobRow).where(JobRow.interview_id == interview_id).order_by(JobRow.id)
-    )
+    ).all()
+    session.close()
     return JobList(items=[Job.model_validate(j) for j in rows])
 
 
@@ -241,8 +246,15 @@ def rerun(interview_id: uuid.UUID, body: Rerun, _admin: CurrentAdmin, session: D
             sync_interview_languages(session, interview.id)
         interview.translation_status = "pending"
     if body.step != "playback":
+        # The index step doesn't replace a failed translation's message, so keep it.
+        keep_detail = (
+            body.step == "index"
+            and interview.translation_status == "failed"
+            and interview.status != "processing"
+        )
         interview.status = "processing"
-        interview.status_detail = _WAITING[body.step]
+        if not keep_detail:
+            interview.status_detail = _WAITING[body.step]
     jobs.enqueue(session, kind, interview_id, jobs.Priority.ADMIN)
     session.commit()
 
@@ -294,7 +306,11 @@ def delete_interview(
     interviewee_id = interview.interviewee_id
     session.execute(delete(InterviewRow).where(InterviewRow.id == interview_id))
     if interviewee_id is not None:
-        # Names aren't unique, so a person no interview names is just a dangling name.
+        # Names aren't unique, so a person no interview names is just a dangling name. Locked
+        # first, so the check below sees a concurrent assignment of them.
+        session.execute(
+            select(IntervieweeRow.id).where(IntervieweeRow.id == interviewee_id).with_for_update()
+        )
         session.execute(
             delete(IntervieweeRow).where(
                 IntervieweeRow.id == interviewee_id,

@@ -16,7 +16,16 @@ import Typography from "@mui/material/Typography";
 import { useForm } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type KeyboardEvent, type SubmitEvent } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type SubmitEvent,
+} from "react";
 
 import { ApiError } from "../api/client";
 import type { AdminSegment } from "../api/schemas";
@@ -28,6 +37,7 @@ import { adminQueries, useEditSegment, useRetranslate } from "./api";
 import { FindReplacePanel, type Search } from "./FindReplacePanel";
 import {
   countMatchingLines,
+  currentText,
   isEnglishSpeech,
   matcher,
   previewReplace,
@@ -38,8 +48,19 @@ import { buildEdit, rebase, storedText, type LineDraft, type LineText } from "./
 import { useSegmentPlayer } from "./useSegmentPlayer";
 
 type Player = ReturnType<typeof useSegmentPlayer>;
-/** Where to go after a line closes: stay put, or open the next or previous line. */
+/** Where to go after a line closes: stay put, or open the next line. */
 type Move = "next" | null;
+type Highlight = { field: "original" | "english"; re: RegExp };
+
+type LineActions = {
+  register: (seq: number, el: HTMLLIElement | null) => void;
+  toggle: Player["toggle"];
+  playFrom: (ms: number) => void;
+  open: (seq: number) => void;
+  setDraft: (seq: number, draft: LineDraft | null) => void;
+  seqAfter: (seq: number) => number | null;
+  close: (seq: number, saved: boolean, next: number | null) => void;
+};
 
 const LEAVE_WITH_DRAFTS = "Leave this page? Lines you changed but didn't save will be lost.";
 
@@ -108,7 +129,14 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
   const isVideo = interview.media?.content_type.startsWith("video/") ?? false;
 
   const items = data?.items ?? [];
-  const re = finding && search ? matcher(search.find, search.matchCase) : null;
+  const re = useMemo(
+    () => (finding && search ? matcher(search.find, search.matchCase) : null),
+    [finding, search],
+  );
+  const highlight = useMemo(
+    () => (search && re ? { field: search.field, re } : null),
+    [search, re],
+  );
   const matches = search ? countMatchingLines(items, search.field, re, interview) : 0;
   const corrected = items.filter(isCorrected).length;
   const missing = items.filter((line) => isMissingEnglish(line, interview)).length;
@@ -142,29 +170,6 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
     if (follow && !player.paused && editing === null && currentSeq !== null) scrollTo(currentSeq);
   }, [currentSeq, follow, player.paused, editing]);
 
-  const open = (seq: number) => {
-    setEditing(seq);
-    setSaved(false);
-  };
-
-  const setDraft = (seq: number, draft: LineDraft | null) => {
-    setDrafts((all) => {
-      const next = new Map(all);
-      if (draft) next.set(seq, draft);
-      else next.delete(seq);
-      return next;
-    });
-  };
-
-  const close = (seq: number, didSave: boolean, move: Move) => {
-    if (didSave) setSaved(true);
-    setDraft(seq, null);
-    const i = shown.findIndex((line) => line.seq === seq);
-    const next = move === "next" ? shown[i + 1] : undefined;
-    if (!next) refocus.current = seq;
-    setEditing(next?.seq ?? null);
-  };
-
   // Back to the line's Edit button after Save or Cancel, so the keyboard keeps its place.
   useEffect(() => {
     const seq = refocus.current;
@@ -172,6 +177,50 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
     refocus.current = null;
     lineRefs.current.get(seq)?.querySelector<HTMLButtonElement>("button[data-edit]")?.focus();
   }, [editing]);
+
+  // Rows are memoised, so their actions never change and read the latest values from here.
+  const latest = useRef({ player, shown });
+  useLayoutEffect(() => {
+    latest.current = { player, shown };
+  });
+  const [actions] = useState<LineActions>(() => {
+    const setDraft = (seq: number, draft: LineDraft | null) => {
+      setDrafts((all) => {
+        const next = new Map(all);
+        if (draft) next.set(seq, draft);
+        else next.delete(seq);
+        return next;
+      });
+    };
+    return {
+      register: (seq, el) => {
+        if (el) lineRefs.current.set(seq, el);
+        else lineRefs.current.delete(seq);
+      },
+      toggle: (line) => {
+        latest.current.player.toggle(line);
+      },
+      playFrom: (ms) => {
+        latest.current.player.seek(ms, true);
+      },
+      open: (seq) => {
+        setEditing(seq);
+        setSaved(false);
+      },
+      setDraft,
+      seqAfter: (seq) => {
+        const lines = latest.current.shown;
+        return lines[lines.findIndex((line) => line.seq === seq) + 1]?.seq ?? null;
+      },
+      close: (seq, didSave, next) => {
+        if (didSave) setSaved(true);
+        setDraft(seq, null);
+        if (next === null) refocus.current = seq;
+        // A late save must not close a line opened after it.
+        setEditing((open) => (open === seq ? next : open));
+      },
+    };
+  });
 
   const jump = (ms: number) => {
     player.seek(ms, !player.paused);
@@ -217,7 +266,7 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
                 if (!current) return;
                 player.stop();
                 setFilter("all");
-                open(current.seq);
+                actions.open(current.seq);
                 scrollTo(current.seq);
               }}
             >
@@ -278,66 +327,39 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
       </Stack>
     ) : null;
 
-  const lines = isError ? (
-    <Alert severity="error">The transcript couldn&apos;t be loaded.</Alert>
-  ) : isPending ? (
-    <Skeleton variant="rounded" height={240} />
-  ) : items.length === 0 ? (
-    <Typography color="text.secondary" sx={{ p: 2 }}>
-      There&apos;s no transcript yet. Lines appear here once transcription has finished.
-    </Typography>
-  ) : shown.length === 0 ? (
-    <Typography color="text.secondary" sx={{ p: 2 }}>
-      {filter === "corrected" ? "No lines have been corrected yet." : "Every line has English."}
-    </Typography>
-  ) : (
-    <Box component="ol" sx={{ listStyle: "none", m: 0, p: 0 }}>
-      {shown.map((line) => (
-        <Box
-          component="li"
-          key={line.seq}
-          ref={(el: HTMLLIElement | null) => {
-            if (el) lineRefs.current.set(line.seq, el);
-            else lineRefs.current.delete(line.seq);
-          }}
-          sx={{
-            px: { xs: 0.5, sm: 1 },
-            py: 1,
-            borderBottom: 1,
-            borderColor: "divider",
-            "&:last-of-type": { borderBottom: 0 },
-          }}
-        >
-          {editing === line.seq ? (
-            <LineForm
+  const lines =
+    isError && !data ? (
+      <Alert severity="error">The transcript couldn&apos;t be loaded.</Alert>
+    ) : isPending ? (
+      <Skeleton variant="rounded" height={240} />
+    ) : items.length === 0 ? (
+      <Typography color="text.secondary" sx={{ p: 2 }}>
+        There&apos;s no transcript yet. Lines appear here once transcription has finished.
+      </Typography>
+    ) : shown.length === 0 ? (
+      <Typography color="text.secondary" sx={{ p: 2 }}>
+        {filter === "corrected" ? "No lines have been corrected yet." : "Every line has English."}
+      </Typography>
+    ) : (
+      <Box component="ol" sx={{ listStyle: "none", m: 0, p: 0 }}>
+        {shown.map((line) => {
+          const text = highlight && currentText(line, highlight.field, interview);
+          return (
+            <EditorLine
+              key={line.seq}
               interview={interview}
               line={line}
-              player={player}
-              draft={drafts.get(line.seq)}
-              onDraft={(draft) => {
-                setDraft(line.seq, draft);
-              }}
-              onDone={(didSave, move) => {
-                close(line.seq, didSave, move);
-              }}
-            />
-          ) : (
-            <LineView
-              interview={interview}
-              line={line}
-              player={player}
               current={current?.seq === line.seq}
-              highlight={search && re ? { field: search.field, re } : null}
-              draft={drafts.has(line.seq)}
-              onEdit={() => {
-                open(line.seq);
-              }}
+              playing={player.playing === line.seq}
+              editing={editing === line.seq}
+              draft={drafts.get(line.seq)}
+              highlight={highlight && text && text.search(highlight.re) !== -1 ? highlight : null}
+              actions={actions}
             />
-          )}
-        </Box>
-      ))}
-    </Box>
-  );
+          );
+        })}
+      </Box>
+    );
 
   return (
     <Paper component="section" aria-labelledby="transcript-title" sx={{ p: { xs: 2, sm: 3 } }}>
@@ -444,15 +466,72 @@ export function TranscriptEditor({ interview }: { interview: Interview }) {
   );
 }
 
+/** Memoised: a keystroke or playback tick must not re-render thousands of lines. */
+const EditorLine = memo(function EditorLine({
+  interview,
+  line,
+  current,
+  playing,
+  editing,
+  draft,
+  highlight,
+  actions,
+}: {
+  interview: Interview;
+  line: AdminSegment;
+  current: boolean;
+  playing: boolean;
+  editing: boolean;
+  draft: LineDraft | undefined;
+  highlight: Highlight | null;
+  actions: LineActions;
+}) {
+  return (
+    <Box
+      component="li"
+      ref={(el: HTMLLIElement | null) => {
+        actions.register(line.seq, el);
+      }}
+      sx={{
+        px: { xs: 0.5, sm: 1 },
+        py: 1,
+        borderBottom: 1,
+        borderColor: "divider",
+        "&:last-of-type": { borderBottom: 0 },
+      }}
+    >
+      {editing ? (
+        <LineForm
+          interview={interview}
+          line={line}
+          playing={playing}
+          draft={draft}
+          actions={actions}
+        />
+      ) : (
+        <LineView
+          interview={interview}
+          line={line}
+          playing={playing}
+          current={current}
+          highlight={highlight}
+          draft={draft !== undefined}
+          actions={actions}
+        />
+      )}
+    </Box>
+  );
+});
+
 /** The line's time; plays the recording straight through from there. */
 function Timestamp({
   interview,
   line,
-  player,
+  actions,
 }: {
   interview: Interview;
   line: AdminSegment;
-  player: Player;
+  actions: LineActions;
 }) {
   const clock = formatClock(line.start_ms);
   if (!interview.media)
@@ -469,7 +548,7 @@ function Timestamp({
     <Button
       size="small"
       onClick={() => {
-        player.seek(line.start_ms, true);
+        actions.playFrom(line.start_ms);
       }}
       aria-label={`Play from ${clock}`}
       sx={{ minWidth: 56, px: 0.5, fontVariantNumeric: "tabular-nums", fontWeight: 400 }}
@@ -483,21 +562,22 @@ function Timestamp({
 function PlayLine({
   interview,
   line,
-  player,
+  playing,
+  actions,
 }: {
   interview: Interview;
   line: AdminSegment;
-  player: Player;
+  playing: boolean;
+  actions: LineActions;
 }) {
   if (!interview.media) return null;
-  const playing = player.playing === line.seq;
   const clock = formatClock(line.start_ms);
   return (
     <IconButton
       size="small"
       color="primary"
       onClick={() => {
-        player.toggle(line);
+        actions.toggle(line);
       }}
       aria-label={playing ? `Stop line at ${clock}` : `Play line at ${clock}`}
       aria-pressed={playing}
@@ -522,23 +602,25 @@ function Highlighted({ text, re }: { text: string; re: RegExp | null }) {
 function LineView({
   interview,
   line,
-  player,
+  playing,
   current,
   highlight,
   draft,
-  onEdit,
+  actions,
 }: {
   interview: Interview;
   line: AdminSegment;
-  player: Player;
+  playing: boolean;
   current: boolean;
-  highlight: { field: "original" | "english"; re: RegExp } | null;
+  highlight: Highlight | null;
   draft: boolean;
-  onEdit: () => void;
+  actions: LineActions;
 }) {
   const english = line.english_edited ?? line.english_machine;
   const edited = line.original_edited !== null || line.english_edited !== null;
-  const playing = player.playing === line.seq;
+  const onEdit = () => {
+    actions.open(line.seq);
+  };
   const reFor = (field: "original" | "english") =>
     highlight?.field === field ? highlight.re : null;
   return (
@@ -556,10 +638,10 @@ function LineView({
       aria-current={current ? "time" : undefined}
     >
       <Box sx={{ gridArea: "play" }}>
-        <PlayLine interview={interview} line={line} player={player} />
+        <PlayLine interview={interview} line={line} playing={playing} actions={actions} />
       </Box>
       <Box sx={{ gridArea: "time" }}>
-        <Timestamp interview={interview} line={line} player={player} />
+        <Timestamp interview={interview} line={line} actions={actions} />
       </Box>
       <Stack
         spacing={0.5}
@@ -649,22 +731,23 @@ function saveErrorMessage(error: unknown): string {
 function LineForm({
   interview,
   line,
-  player,
+  playing,
   draft,
-  onDraft,
-  onDone,
+  actions,
 }: {
   interview: Interview;
   line: AdminSegment;
-  player: Player;
+  playing: boolean;
   draft: LineDraft | undefined;
-  onDraft: (draft: LineDraft | null) => void;
-  onDone: (saved: boolean, move: Move) => void;
+  actions: LineActions;
 }) {
   const save = useEditSegment(interview.id);
   const englishSpeech = isEnglishSpeech(line, interview);
   // Set by the key that submitted the form, so a save can go on to the next line.
   const move = useRef<Move>(null);
+  const cancel = () => {
+    actions.close(line.seq, false, null);
+  };
   const stored = storedText(line);
   const { original: storedOriginal, english: storedEnglish } = stored;
   // Each box's starting text. A box still equal to it isn't sent, and follows the stored text.
@@ -681,13 +764,18 @@ function LineForm({
         { value, base: base.current },
         { confirmEnglish: askToCheck && englishChecked },
       );
+      // Read before saving: the save can take this line out of the filtered list.
+      const after = actions.seqAfter(line.seq);
+      const done = (didSave: boolean) => {
+        actions.close(line.seq, didSave, move.current === "next" ? after : null);
+      };
       if (edit === null) {
-        onDone(false, move.current);
+        done(false);
         return;
       }
       try {
         await save.mutateAsync({ seq: line.seq, edit });
-        onDone(true, move.current);
+        done(true);
       } catch {
         // Shown below from save.error; the form stays open with what was typed.
       }
@@ -705,7 +793,8 @@ function LineForm({
   const change = (name: keyof LineText, value: string) => {
     const next = { ...form.state.values, [name]: value };
     const from = base.current;
-    onDraft(
+    actions.setDraft(
+      line.seq,
       next.original === from.original && next.english === from.english
         ? null
         : { value: next, base: from },
@@ -739,10 +828,10 @@ function LineForm({
       submitAndMove(null);
     } else if (event.key === "Escape" && !save.isPending) {
       event.preventDefault();
-      onDone(false, null);
+      cancel();
     } else if (event.altKey && event.code === "KeyP") {
       event.preventDefault();
-      player.toggle(line);
+      actions.toggle(line);
     }
   };
   const clock = formatClock(line.start_ms);
@@ -764,10 +853,10 @@ function LineForm({
       aria-label={`Edit line at ${clock}`}
     >
       <Box sx={{ gridArea: "play" }}>
-        <PlayLine interview={interview} line={line} player={player} />
+        <PlayLine interview={interview} line={line} playing={playing} actions={actions} />
       </Box>
       <Box sx={{ gridArea: "time" }}>
-        <Timestamp interview={interview} line={line} player={player} />
+        <Timestamp interview={interview} line={line} actions={actions} />
       </Box>
       <Stack spacing={1.5} sx={{ gridArea: "text", minWidth: 0, pt: { sm: 0.5 } }}>
         <form.Field
@@ -861,12 +950,7 @@ function LineForm({
               >
                 Save &amp; next
               </Button>
-              <Button
-                onClick={() => {
-                  onDone(false, null);
-                }}
-                disabled={save.isPending}
-              >
+              <Button onClick={cancel} disabled={save.isPending}>
                 Cancel
               </Button>
               <Typography

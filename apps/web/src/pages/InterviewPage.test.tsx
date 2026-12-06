@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -400,5 +401,26 @@ describe("interview viewer: admins", () => {
     renderApp(`/interviews/${id}`);
     expect(await screen.findByRole("heading", { name: "Test interview A" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Edit in Upload & review" })).toBeNull();
+  });
+});
+
+describe("interview viewer: freshness", () => {
+  it("doesn't download the transcript again on returning to the tab, only when invalidated", async () => {
+    stubApi({ [detailPath]: { body: interviewDetail }, [segmentsPath]: { body: segments } });
+    const { queryClient } = renderApp(`/interviews/${id}`).options.context;
+    await screen.findByText("Original text A");
+    const segmentCalls = () =>
+      vi.mocked(fetch).mock.calls.filter(([url]) => url === segmentsPath).length;
+    const details = detailCalls();
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await waitFor(() => {
+      expect(detailCalls()).toBe(details + 1);
+    });
+    expect(segmentCalls()).toBe(1);
+    await queryClient.invalidateQueries({ queryKey: ["interviews", "anon", id] });
+    expect(segmentCalls()).toBe(2);
+    focusManager.setFocused(undefined);
   });
 });

@@ -4,13 +4,16 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select
+from sqlalchemy import delete, event, select
 from sqlalchemy.orm import Session
 from swayambhu_core import jobs
 from swayambhu_core.models import AdminRow, InterviewRow, JobRow, SegmentRow
+from swayambhu_core.text import english_edit_is_stale, translation_fingerprint
 
 from swayambhu_api.admins import Admin
 from swayambhu_api.auth import require_admin
+from swayambhu_api.config import Settings
+from swayambhu_api.db import get_engine
 from swayambhu_api.main import app
 from tests.fakes import as_viewer
 
@@ -122,6 +125,45 @@ def test_replacing_edits_every_matching_line_and_queues_one_reindex(
     assert all(r.edited_at is None for r in lines(db_session, interviews["public"]))
 
 
+def test_changed_lines_are_updated_in_one_batch_with_the_transaction_time(
+    client: TestClient,
+    db_session: Session,
+    admin: Admin,
+    interviews: dict[str, uuid.UUID],
+    settings: Settings,
+) -> None:
+    interview_id = interviews["public"]
+    db_session.add_all(
+        SegmentRow(
+            interview_id=interview_id, seq=seq, start_ms=seq * 1000, end_ms=seq * 1000 + 500,
+            language="en", original_machine="swayambu",
+        )
+        for seq in range(10, 60)
+    )  # fmt: skip
+    db_session.commit()
+    updates: list[str] = []
+
+    def record(*args: object) -> None:
+        if str(args[2]).startswith("UPDATE segments"):
+            updates.append(str(args[2]))
+
+    engine = get_engine(settings)
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        body = {"find": "swayambu", "replace": "Swayambhu", "field": "original"}
+        res = signed_in(client, admin).post(path(interview_id), json=body)
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert len(res.json()["items"]) == 51
+    assert len(updates) == 1
+
+    # The index job's created_at defaults to the same transaction's now().
+    queued_at = db_session.scalar(select(JobRow.created_at).where(JobRow.kind == "index"))
+    assert {r.edited_at for r in lines(db_session, interview_id) if r.original_edited} == {
+        queued_at
+    }
+
+
 def test_match_case_and_literal_replacement(
     client: TestClient, db_session: Session, admin: Admin, interviews: dict[str, uuid.UUID]
 ) -> None:
@@ -223,3 +265,21 @@ def test_unknown_interview_is_404_and_transcribing_is_409(
     db_session.commit()
     assert client.post(path(interviews["public"]), json=body).status_code == 409
     assert all(r.english_edited is None for r in lines(db_session, interviews["public"]))
+
+
+def test_replacing_in_retranslated_english_does_not_flag_it_for_checking(
+    client: TestClient, db_session: Session, admin: Admin, interviews: dict[str, uuid.UUID]
+) -> None:
+    interview_id = interviews["private"]
+    # The original was corrected and the English already re-translated from the correction.
+    line = lines(db_session, interview_id)[0]
+    line.original_edited = "स्वयम्भू"
+    line.english_source_hash = translation_fingerprint("स्वयम्भू")
+    db_session.commit()
+
+    body = {"find": "swayambu", "replace": "Swayambhu", "field": "english"}
+    res = signed_in(client, admin).post(path(interview_id), json=body)
+    assert res.status_code == 200, res.text
+    [line] = [r for r in lines(db_session, interview_id) if r.seq == 0]
+    assert line.english_edited == "Swayambhu at dawn"
+    assert not english_edit_is_stale(line)

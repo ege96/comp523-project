@@ -1,4 +1,6 @@
+import asyncio
 import base64
+import errno
 import shutil
 import uuid
 from collections.abc import Callable, Iterator
@@ -189,6 +191,8 @@ def test_resumed_upload_queues_processing_and_publishing_shows_it_to_visitors(
         ({"recorded_on": "2024-02-30"}, {}, 422),
         ({}, {"Upload-Length": str(3 * len(RECORDING))}, 413),
         ({}, {"Upload-Length": "0"}, 400),
+        ({}, {"Upload-Length": "-5"}, 400),
+        ({}, {"Upload-Defer-Length": "1"}, 400),
         ({}, {"Upload-Defer-Length": "1", "Upload-Length": ""}, 400),
         ({}, {"Upload-Concat": "partial"}, 400),
     ],
@@ -280,6 +284,64 @@ def test_refused_chunks_leave_the_offset_and_stored_bytes_unchanged(
     assert client.head(location, headers=TUS).headers["upload-offset"] == "1000"
     staged = uploads.uploads_dir(settings) / location.rsplit("/", 1)[1]
     assert staged.read_bytes() == RECORDING[:1000]
+
+
+@pytest.mark.integration
+def test_a_failed_write_counts_nothing_and_the_retry_completes_the_upload(
+    client: TestClient,
+    admin: Admin,
+    settings: Settings,
+    db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    location = create(client).headers["location"]
+    staged = uploads.uploads_dir(settings) / location.rsplit("/", 1)[1]
+    assert send(client, location, 0, RECORDING[:50_000]).status_code == 204
+
+    class FullVolume:
+        """Writes half of what it is given, then fails like a full disk."""
+
+        def __init__(self, path: str, mode: str) -> None:
+            self._file = open(path, mode)  # noqa: SIM115
+
+        def __enter__(self) -> "FullVolume":
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            self._file.close()
+
+        def write(self, data: bytes) -> None:
+            self._file.write(data[: len(data) // 2])
+            raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(uploads, "open", FullVolume, raising=False)
+    res = send(client, location, 50_000, RECORDING[50_000:])
+    assert res.status_code == 507, res.text
+    assert uploads.INTERVIEW_ID_HEADER not in res.headers
+    assert client.head(location, headers=TUS).headers["upload-offset"] == "50000"
+    assert staged.read_bytes() == RECORDING[:50_000]
+    assert db_session.scalars(select(InterviewRow)).all() == []
+
+    monkeypatch.undo()
+    res = send(client, location, 50_000, RECORDING[50_000:])
+    assert res.status_code == 204, res.text
+    media = db_session.scalars(select(MediaFileRow)).one()
+    assert (settings.media_root / media.storage_key).read_bytes() == RECORDING
+
+
+@pytest.mark.integration
+def test_bytes_from_a_refused_patch_never_reach_the_recording(
+    client: TestClient, admin: Admin, settings: Settings, db_session: Session
+) -> None:
+    location = create(client).headers["location"]
+    uid = location.rsplit("/", 1)[1]
+    assert send(client, location, 0, RECORDING[:50_000]).status_code == 204
+    # What a PATCH refused part-way leaves: a piece taken in before the refusal, never counted.
+    asyncio.run(uploads.storage.append(uid, b"X" * 8))
+
+    assert send(client, location, 50_000, RECORDING[50_000:]).status_code == 204
+    media = db_session.scalars(select(MediaFileRow)).one()
+    assert (settings.media_root / media.storage_key).read_bytes() == RECORDING
 
 
 @pytest.mark.integration

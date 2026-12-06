@@ -127,3 +127,28 @@ At 30x, p95 is now under 500 ms. At 10x the gain is small, because the vector qu
 - The live CloudApps site: only a light check is planned there (about one search per second), never a load test.
 - Real transcription and translation providers: their time is the provider's, and the paid concurrency comparison is left out.
 - HTTP/2, nginx and the OpenShift router: the api was called directly.
+
+## Hot paths after hardening (2026-12-05)
+
+Measured on a 16-core WSL host **without** the CloudApps CPU limits (the api pinned to one core, worker runs pinned to two), so compare before and after within this section only. Synthetic `seed --scale 10` data plus one 3-hour interview (5,400 lines); fake providers; generated 1-hour recordings. Medians of 3.
+
+| Path | Before | After | Change |
+|---|---|---|---|
+| Interview detail, 200 concurrent x 1,000 requests | 611-791 OK, 50-53 HTTP 500, 159-336 timeouts | 1,000 OK in 2.8 s | Read routes and the admin lookup return their pooled connection before the response is serialized |
+| 3 h segments, gzip | 205 ms | 68 ms | Only the response's columns are loaded; API gzip level 9 -> 5 (+7% bytes) |
+| 40 concurrent 3 h segments: peak RSS | 462 MB | 302 MB | Same |
+| Find/replace, 3,000 lines | 1,495 ms | 413 ms | One timestamp, so the updates are batched |
+| Admin transcript, 3,000 lines | 141 ms | 112 ms | Fingerprints via a `str.translate` table (same hashes) |
+| Job claim, 30k-100k done jobs | 71-77 ms | 2 ms | `jobs_active_idx` (migration 0015); before, a seq scan that triggered JIT |
+| Playback copy, 1 h 128k AAC-LC M4A | 33.7 s | 0.9 s | AAC-LC up to 192 kbit/s is stream-copied |
+| Decode and cut, 1 h MP3 / MP4 | 20.6 / 21.2 s | 12.0 / 11.8 s | One decode to a 16 kHz WAV, then cuts from it (about 173 MB temp disk per audio hour) |
+
+Web, headless Chrome, 1.5 Mbit/s and 300 ms RTT, 2,500-line transcript:
+
+| Page or action | Before | After |
+|---|---|---|
+| Content ready: home / search / list / interview | 2,668 / 3,156 / 3,144 / 4,263 ms | 2,053 / 2,521 / 2,513 / 3,893 ms |
+| Admin editor: keystroke / playback tick / find keystroke (1x CPU) | 622 / 609 / 573 ms | 21 / 7 / 13 ms |
+| Interview page: playback reaches a new line (1x / 4x CPU) | 160 / 834 ms | 17 / 29 ms |
+
+The page-load gain is route loaders starting requests alongside the page code, plus nginx `gzip_comp_level 6` (entry script 227 -> 194 kB). A common-word find or a language tab switch still re-renders every line (about 180 ms at 1x).

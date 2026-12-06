@@ -2,9 +2,11 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, Response, status
+from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import DataError
 
 from swayambhu_api.admin_interviews import router as admin_interviews_router
 from swayambhu_api.auth import CurrentAdmin
@@ -39,7 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 app = FastAPI(title="Swayambhu Stories API", version="0.1.0", lifespan=lifespan)
 # /api bypasses nginx's gzip. Starlette leaves event streams and media uncompressed. Added
 # before the request context, so that sees whole responses.
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+# Level 9, the default, costs several times the CPU on long transcripts for a few percent.
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 install_request_context(app)
 app.include_router(interviews_router)
 app.include_router(search_router)
@@ -51,6 +54,12 @@ app.include_router(transcript_replace_router)
 app.include_router(uploads_router, dependencies=[Depends(require_upload_admin)])
 app.include_router(space_router)
 app.include_router(live_router)
+
+
+@app.exception_handler(DataError)
+async def invalid_value(_request: Request, _exc: DataError) -> JSONResponse:
+    """Values Postgres can't take (a NUL character, an integer past 64 bits) are client errors."""
+    return JSONResponse({"detail": "A value in the request is invalid"}, status_code=422)
 
 
 class LivenessResponse(BaseModel):

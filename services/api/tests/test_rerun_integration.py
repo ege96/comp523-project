@@ -141,6 +141,15 @@ def test_transcribing_again_asks_before_replacing_corrections(
     assert admin_client.patch(line, json={"original_text": "नयाँ"}).status_code == 409
 
 
+def test_indexing_again_keeps_the_failed_translations_message(
+    admin_client: TestClient, interview: InterviewRow, db_session: Session
+) -> None:
+    res = admin_client.post(f"/api/interviews/{interview.id}/rerun", json={"step": "index"})
+    assert res.status_code == 202, res.text
+    db_session.refresh(interview)
+    assert (interview.status, interview.status_detail) == ("processing", "Translation failed: boom")
+
+
 def test_other_steps_and_refusals(
     admin_client: TestClient, interview: InterviewRow, db_session: Session
 ) -> None:

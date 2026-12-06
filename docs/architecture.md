@@ -132,7 +132,7 @@ Admin pages change as processing moves on, without reloading or fast polling:
 2. Each API process holds one `LISTEN` connection (`swayambhu_api.live.ChangeHub`) and passes ids to every open stream. If that connection drops, it reconnects with backoff and tells streams to `resync`.
 3. `GET /api/admin/changes` (admins only) sends `ready` once listening, then `change` events with `{"interview_id": ...}`, and `resync` when updates may have been missed. FastAPI adds a keep-alive comment after 15 s of quiet, which keeps the OpenShift router (30 s idle timeout by default) from closing it. A stream ends after `LIVE_STREAM_MAX_SECONDS`, so reconnecting re-checks the sign-in, and the API stops within 10 s on a redeploy (`--timeout-graceful-shutdown`).
 4. The web app (`apps/web/src/admin/live.ts`) reads the stream with `fetch`, because `EventSource` can't send the token header. On each change it re-fetches that interview, its steps, its transcript and the admin lists through the normal routes, so the stream carries no interview data. It disconnects while the tab is hidden: browsers allow only 6 HTTP/1.1 connections per site. It reconnects with jittered backoff and falls back to 10 s polling while the stream is down.
-5. While the stream is live, admin queries don't also refetch when the tab regains focus, and a fetch already running when a change arrives is kept rather than restarted, so each change costs one read of each affected route.
+5. While the stream is live, admin queries don't also refetch when the tab regains focus. A fetch already running when a change arrives is restarted, since it may have read the data from before the change.
 
 ## Search
 

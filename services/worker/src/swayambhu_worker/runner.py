@@ -79,6 +79,8 @@ class JobRunner:
             self._failed(job, str(exc), str(exc), retryable=False)
         except (AudioError, FileNotFoundError) as exc:
             self._failed(job, str(exc), explain(job.kind, exc), retryable=False)
+        except audio.TransientMediaError as exc:
+            self._failed(job, str(exc), explain(job.kind, exc), retryable=True)
         except ProviderError as exc:
             self._failed(job, str(exc), explain(job.kind, exc), retryable=exc.retryable)
         except Exception as exc:

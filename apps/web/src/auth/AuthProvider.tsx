@@ -4,27 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { checkAdmin } from "../api/client";
 import { FIREBASE_CONFIG } from "../config";
 import type { AuthClient, AuthUser } from "./authClient";
+import { anonymousViewer, readHint, writeHint } from "./session";
 import { AuthContext, type AuthContextValue, type AuthState } from "./useAuth";
-
-// Set while someone is signed in, so a later visit loads Firebase straight away.
-const HINT_KEY = "swayambhu.auth.v1";
-
-function readHint(): boolean {
-  try {
-    return localStorage.getItem(HINT_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function writeHint(signedIn: boolean) {
-  try {
-    if (signedIn) localStorage.setItem(HINT_KEY, "1");
-    else localStorage.removeItem(HINT_KEY);
-  } catch {
-    // Storage blocked: the only cost is loading Firebase later.
-  }
-}
 
 async function loadFirebaseClient(): Promise<AuthClient | null> {
   if (!FIREBASE_CONFIG) return null;
@@ -34,8 +15,6 @@ async function loadFirebaseClient(): Promise<AuthClient | null> {
 
 type Session =
   { status: "unavailable" | "loading" | "signedOut" } | { status: "signedIn"; user: AuthUser };
-
-const anonymousToken = () => Promise.resolve(null);
 
 export function AuthProvider({
   children,
@@ -89,7 +68,8 @@ export function AuthProvider({
     staleTime: 5 * 60_000,
   });
 
-  const role = roleQuery.isError ? "error" : (roleQuery.data ?? "checking");
+  // A failed re-check keeps the known role, so an outage doesn't close admin pages.
+  const role = roleQuery.data ?? (roleQuery.isError ? "error" : "checking");
   const state: AuthState = useMemo(
     () =>
       session.status === "signedIn"
@@ -105,8 +85,8 @@ export function AuthProvider({
 
   const viewer = useMemo(
     () => ({
-      key: user?.uid ?? "anon",
-      getToken: user ? () => user.getIdToken() : anonymousToken,
+      key: user?.uid ?? anonymousViewer.key,
+      getToken: user ? () => user.getIdToken() : anonymousViewer.getToken,
       ready: session.status !== "loading",
     }),
     [user, session.status],

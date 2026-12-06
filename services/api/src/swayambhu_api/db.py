@@ -48,7 +48,11 @@ def new_session(settings: Settings) -> Session:
 
 
 def get_session(settings: Annotated[Settings, Depends(get_settings)]) -> Iterator[Session]:
-    """One session per request. Writes must commit; anything uncommitted is rolled back."""
+    """One session per request. Writes must commit; anything uncommitted is rolled back.
+
+    Read routes close it after their last query: a sync route's response is validated on
+    another worker thread, and waiting for one while holding a pooled connection can lock up.
+    """
     with new_session(settings) as session:
         yield session
 
