@@ -41,7 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Swayambhu Stories API", version="0.1.0", lifespan=lifespan)
 # /api bypasses nginx's gzip. Starlette leaves event streams and media uncompressed. Added
 # before the request context, so that sees whole responses.
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+# Level 9, the default, costs several times the CPU on long transcripts for a few percent.
+app.add_middleware(GZipMiddleware, minimum_size=1000, compresslevel=5)
 install_request_context(app)
 app.include_router(interviews_router)
 app.include_router(search_router)
