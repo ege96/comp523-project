@@ -219,7 +219,6 @@ def has_video(path: Path) -> bool:
 # Every 2 s adds about 3% to the size.
 KEYFRAME_SECONDS = 2
 
-# An AAC-LC original up to this bit rate is copied into the playback file, not re-encoded.
 MAX_COPY_BIT_RATE = 192_000
 
 

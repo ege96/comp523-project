@@ -29,7 +29,6 @@ import { trackSearchOrigins } from "./searchOrigin";
 // Cached data, however old, is enough for a loader: the page refreshes what is stale.
 const cachedOr = { staleTime: "static" } as const;
 
-/** Starts a public page's requests alongside its code, without holding up the navigation. */
 function startQueries(start: (viewer: Viewer) => Promise<unknown>[]) {
   // Someone may be signed in, and who isn't known here: the page asks once it is.
   if (readHint()) return;

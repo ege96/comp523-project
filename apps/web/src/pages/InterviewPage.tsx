@@ -792,7 +792,6 @@ const TranscriptLine = memo(function TranscriptLine({
 }: {
   s: Segment;
   here: boolean;
-  /** The current find match. */
   isCurrent: boolean;
   tab: View;
   /** The find pattern, only on lines it matches. */
@@ -911,7 +910,6 @@ function Transcript({
   const matches = useMemo(() => matchingSeqs(segments, query, tab), [segments, query, tab]);
   const matched = useMemo(() => new Set(matches), [matches]);
   const re = useMemo(() => finder(query), [query]);
-  // Rows are memoised, so the callbacks they get never change.
   const latestSeek = useRef(onSeek);
   useLayoutEffect(() => {
     latestSeek.current = onSeek;

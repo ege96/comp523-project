@@ -52,7 +52,6 @@ type Player = ReturnType<typeof useSegmentPlayer>;
 type Move = "next" | null;
 type Highlight = { field: "original" | "english"; re: RegExp };
 
-/** What a row can ask of the editor. One object for the editor's lifetime. */
 type LineActions = {
   register: (seq: number, el: HTMLLIElement | null) => void;
   toggle: Player["toggle"];
