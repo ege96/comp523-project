@@ -112,13 +112,21 @@ def duration_ms(path: Path) -> int:
 _LEVEL = re.compile(r"RMS_level=(\S+)")
 
 
-def loudness(path: Path) -> list[float]:
+def loudness(path: Path, wav: Path | None = None) -> list[float]:
     """Loudness in dB for each FRAME_MS of the recording, from FFmpeg's astats filter.
 
     Used instead of a silence threshold: recordings with background noise or music never
     go silent, but speech still dips between sentences.
+
+    The same decode can write the audio to `wav`, so `cut` needn't decode `path` per piece.
     """
     samples = 16_000 * FRAME_MS // 1000
+    # first_pts pads late-starting audio so cuts keep the recording's timeline; 24 bits is
+    # what cutting a lossy original directly gives.
+    copy = [] if wav is None else [
+        "-vn", "-af", "aresample=16000:async=1:first_pts=0", "-ac", "1",
+        "-c:a", "pcm_s24le", "-rf64", "auto", "-y", str(wav),
+    ]  # fmt: skip
     out = _run(
         [
             "ffmpeg", "-hide_banner", "-nostats", "-loglevel", "error", "-i", str(path), "-vn",
@@ -126,7 +134,7 @@ def loudness(path: Path) -> list[float]:
             f"aresample=16000,asetnsamples=n={samples}:p=0,"
             "astats=metadata=1:reset=1:measure_overall=RMS_level:measure_perchannel=none,"
             "ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=-",
-            "-f", "null", "-",
+            "-f", "null", "-", *copy,
         ]
     )  # fmt: skip
     levels = []

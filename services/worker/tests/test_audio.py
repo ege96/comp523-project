@@ -120,6 +120,55 @@ def test_playback_copy_re_encodes_audio_it_cant_copy(
     assert probe.stdout.strip() == "aac"
 
 
+def samples(path: Path) -> bytes:
+    return subprocess.run(  # noqa: S603
+        ["ffmpeg", "-v", "error", "-i", str(path), "-f", "s24le", "-"],  # noqa: S607
+        capture_output=True,
+        check=True,
+    ).stdout
+
+
+@pytest.mark.parametrize("kind", ["stereo.mp3", "video.mkv"])
+def test_pieces_cut_from_the_decoded_wav_match_the_original(tmp_path: Path, kind: str) -> None:
+    expression = f"{SPEECH_AND_PAUSES}|0.2*sin(2*PI*220*t)*lt(mod(t,10),8)"
+    source = make_audio(tmp_path / "stereo.mp3", expression, 45)
+    delay_ms = 0
+    if kind == "video.mkv":
+        delay_ms = 2_000  # the audio starts after the picture does
+        source = tmp_path / kind
+        subprocess.run(  # noqa: S603
+            [  # noqa: S607
+                "ffmpeg", "-v", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=47",
+                "-itsoffset", "2", "-i", str(tmp_path / "stereo.mp3"),
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "copy", str(source),
+            ],
+            check=True,
+        )  # fmt: skip
+
+    wav = tmp_path / "audio.wav"
+    levels = audio.loudness(source, wav)
+    assert levels == audio.loudness(source)
+    assert abs(audio.duration_ms(wav) - (45_000 + delay_ms)) < 100
+
+    pieces = plan_pieces(audio.duration_ms(source), levels)
+    assert len(pieces) > 2
+    for index, piece in enumerate(pieces[:-1]):
+        clip, direct = tmp_path / f"{index}.flac", tmp_path / f"direct-{index}.flac"
+        audio.cut(wav, piece, clip)
+        assert abs(audio.duration_ms(clip) - (piece.end_ms - piece.start_ms)) <= 1
+        # A direct cut of the first video piece drops the silence before the audio starts.
+        if kind == "stereo.mp3":
+            audio.cut(source, piece, direct)
+            # Past the first 100 ms: seeking in an MP3 garbles the very start.
+            assert samples(clip)[4800:] == samples(direct)[4800:]
+    if delay_ms:
+        audio.cut(wav, Span(0, 1_900), tmp_path / "lead.flac")
+        audio.cut(wav, Span(2_100, 4_000), tmp_path / "speech.flac")
+        assert not any(samples(tmp_path / "lead.flac"))
+        assert any(samples(tmp_path / "speech.flac"))
+
+
 def test_playback_copy_of_video_is_mp4_at_most_720p_with_frequent_keyframes(
     tmp_path: Path,
 ) -> None:

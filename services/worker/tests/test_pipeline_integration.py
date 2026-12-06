@@ -728,3 +728,25 @@ def test_a_killed_media_command_is_retried(
     assert runner.handle_one()
     with new_session() as session:
         assert job(session, "transcribe").state == "queued"
+
+
+def test_pieces_are_cut_from_one_decoded_copy_that_is_then_deleted(
+    new_session: SessionFactory,
+    store: LocalMediaStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sources: list[Path] = []
+    real_cut = audio.cut
+
+    def cut(source: Path, piece: audio.Span, target: Path) -> None:
+        sources.append(source)
+        real_cut(source, piece, target)
+
+    monkeypatch.setattr(audio, "cut", cut)
+    _, runner = start(new_session, store, tmp_path)
+    assert runner.handle_one()
+    assert len(sources) > 1
+    [wav] = set(sources)
+    assert wav.suffix == ".wav"
+    assert not wav.parent.exists()
