@@ -78,4 +78,26 @@ describe("interview viewer rendering", () => {
     expect(scroll.mock.contexts).toEqual([screen.getByText("two").closest("li")]);
     expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
   });
+
+  it("scrolls to a linked line only after the router has placed the new page", async () => {
+    stubApi({});
+    const router = renderApp("/about");
+    await screen.findByRole("heading", { level: 1 });
+    const { queryClient } = router.options.context;
+    const { id } = interviewDetail;
+    queryClient.setQueryData(["interviews", "anon", id], interviewDetail);
+    queryClient.setQueryData(["interviews", "anon", id, "segments"], { items });
+    const at: string[] = [];
+    vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {
+      at.push(router.state.status);
+    });
+    await router.navigate({
+      to: "/interviews/$interviewId",
+      params: { interviewId: id },
+      search: { t: 21_000 },
+    });
+    await vi.waitFor(() => {
+      expect(at).toEqual(["idle"]);
+    });
+  });
 });

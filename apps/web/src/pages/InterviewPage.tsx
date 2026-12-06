@@ -16,7 +16,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, useLocation } from "@tanstack/react-router";
+import { getRouteApi, useLocation, useRouterState } from "@tanstack/react-router";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, interviewQueries } from "../api/client";
@@ -929,10 +929,15 @@ function Transcript({
     : highlightMs === undefined
       ? undefined
       : segments.find((s) => highlightMs >= s.start_ms && highlightMs < s.end_ms)?.seq;
-  // Brings the highlighted line into view once, when it first renders.
+  // The router sets the scroll position after a page's first render, so scroll after that.
+  const settled = useRouterState({ select: (s) => s.status === "idle" });
+  const [mountedFirst] = useState(() => !settled);
+  // Brings the highlighted line into view once.
   const scrollToHighlight = (el: HTMLElement) => {
-    if (scrolled.current) return;
+    if (scrolled.current || !settled) return;
     scrolled.current = true;
+    // A position the router restored (Back, reload) wins.
+    if (mountedFirst && window.scrollY > 0) return;
     el.scrollIntoView({ block: "center" });
   };
   // Follow playback only if the previous playing line is still on screen.
