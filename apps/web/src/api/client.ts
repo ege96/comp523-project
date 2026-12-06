@@ -81,6 +81,19 @@ export const interviewQueries = {
     }),
 };
 
+// Shared by the pages and their route loaders, so both use the same query keys.
+export const recentInterviewsQuery = (viewer: Viewer) =>
+  interviewQueries.list(viewer, { limit: 5 });
+
+export const INTERVIEWS_PAGE_SIZE = 20;
+
+export const interviewsPageQuery = (viewer: Viewer, page: number, filters: InterviewFilters) =>
+  interviewQueries.list(viewer, {
+    limit: INTERVIEWS_PAGE_SIZE,
+    offset: (page - 1) * INTERVIEWS_PAGE_SIZE,
+    filters,
+  });
+
 /** The filters `GET /api/search` and `GET /api/interviews` share; undefined means "any".
  * Dates are YYYY-MM-DD. */
 export type InterviewFilters = {

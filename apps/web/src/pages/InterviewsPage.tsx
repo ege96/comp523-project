@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import type { ComponentProps } from "react";
 
-import { interviewQueries, type InterviewFilters } from "../api/client";
+import { INTERVIEWS_PAGE_SIZE, interviewsPageQuery, type InterviewFilters } from "../api/client";
 import { useAuth } from "../auth/useAuth";
 import { FilterPanel, FilterSummary } from "../components/FilterPanel";
 import { isFiltered, pickFilters } from "../filters";
@@ -18,7 +18,6 @@ import { InterviewList } from "../components/InterviewList";
 import { TextLink } from "../components/links";
 
 const route = getRouteApi("/interviews");
-const PAGE_SIZE = 20;
 
 // The filters inside a list query's key.
 const filterKey = (queryKey: readonly unknown[]) =>
@@ -33,11 +32,7 @@ export function InterviewsPage() {
   const navigate = useNavigate();
   const { viewer } = useAuth();
   const { data, isPending, isError, isFetching } = useQuery({
-    ...interviewQueries.list(viewer, {
-      limit: PAGE_SIZE,
-      offset: (page - 1) * PAGE_SIZE,
-      filters,
-    }),
+    ...interviewsPageQuery(viewer, page, filters),
     enabled: viewer.ready,
     // Keep the old rows while paging, but never across a filter change.
     placeholderData: (previous, previousQuery) =>
@@ -45,7 +40,7 @@ export function InterviewsPage() {
         ? previous
         : undefined,
   });
-  const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const pages = data ? Math.max(1, Math.ceil(data.total / INTERVIEWS_PAGE_SIZE)) : 1;
   // New filters start again at page 1.
   const clearFilters = () => void navigate({ to: "/interviews", search: {} });
 
