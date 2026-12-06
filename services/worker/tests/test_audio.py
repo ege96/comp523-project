@@ -74,6 +74,52 @@ def test_playback_copy_of_audio_is_m4a(tmp_path: Path) -> None:
     assert abs(audio.duration_ms(made) - 3_000) < 100
 
 
+def audio_packets_md5(path: Path) -> str:
+    return subprocess.run(  # noqa: S603
+        ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-c", "copy",  # noqa: S607
+         "-f", "md5", "-"],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+
+
+def encode(source: Path, target: Path, *options: str) -> Path:
+    subprocess.run(  # noqa: S603
+        ["ffmpeg", "-v", "error", "-y", "-i", str(source), *options, str(target)],  # noqa: S607
+        check=True,
+    )
+    return target
+
+
+NOISE = "random(0)-0.5|random(1)-0.5"
+
+
+def test_playback_copy_of_aac_lc_audio_is_not_re_encoded(tmp_path: Path) -> None:
+    wav = make_audio(tmp_path / "talk.wav", SPEECH_AND_PAUSES, 3)
+    source = encode(wav, tmp_path / "talk.m4a", "-c:a", "aac", "-b:a", "64k")
+    made, content_type = audio.make_playback(source, tmp_path / "playback")
+    assert (made.name, content_type) == ("playback.m4a", "audio/mp4")
+    assert audio_packets_md5(made) == audio_packets_md5(source)
+
+
+@pytest.mark.parametrize(
+    ("name", "options"),
+    [("loud.m4a", ("-ar", "48000", "-c:a", "aac", "-b:a", "256k")), ("talk.mp3", ("-b:a", "128k"))],
+)
+def test_playback_copy_re_encodes_audio_it_cant_copy(
+    tmp_path: Path, name: str, options: tuple[str, ...]
+) -> None:
+    wav = make_audio(tmp_path / "noise.wav", NOISE, 3)
+    source = encode(wav, tmp_path / name, *options)
+    made, _ = audio.make_playback(source, tmp_path / "playback")
+    assert audio_packets_md5(made) != audio_packets_md5(source)
+    probe = subprocess.run(  # noqa: S603
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_name", "-of",  # noqa: S607
+         "csv=p=0", str(made)],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert probe.stdout.strip() == "aac"
+
+
 def test_playback_copy_of_video_is_mp4_at_most_720p_with_frequent_keyframes(
     tmp_path: Path,
 ) -> None:

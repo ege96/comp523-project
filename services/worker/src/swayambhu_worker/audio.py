@@ -211,6 +211,27 @@ def has_video(path: Path) -> bool:
 # Every 2 s adds about 3% to the size.
 KEYFRAME_SECONDS = 2
 
+# An AAC-LC original up to this bit rate is copied into the playback file, not re-encoded.
+MAX_COPY_BIT_RATE = 192_000
+
+
+def _can_copy_audio(path: Path) -> bool:
+    out = _run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+            "stream=codec_name,profile,bit_rate", "-of", "json", str(path),
+        ]
+    )  # fmt: skip
+    streams = json.loads(out).get("streams", [])
+    if len(streams) != 1:
+        return False
+    stream = streams[0]
+    return (
+        stream.get("codec_name") == "aac"
+        and stream.get("profile") == "LC"
+        and 0 < int(stream.get("bit_rate", 0)) <= MAX_COPY_BIT_RATE
+    )
+
 
 def make_playback(
     source: Path, target_stem: Path, heartbeat: Callable[[], None] | None = None
@@ -218,8 +239,10 @@ def make_playback(
     """A copy every browser plays and can seek in while streaming: H.264/AAC MP4 at
     up to 720p for video, AAC M4A for audio. `+faststart` puts the index first, so playback
     starts before the whole file arrives, and video has a keyframe every `KEYFRAME_SECONDS`.
+    Suitable AAC from an audio recording is copied as it is.
     Returns the file and its content type."""
-    common = ["-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-map_metadata", "-1"]
+    encode = ["-c:a", "aac", "-b:a", "128k"]
+    common = ["-movflags", "+faststart", "-map_metadata", "-1"]
     video_stream = _motion_video_stream(source)
     if video_stream is not None:
         target = target_stem.with_suffix(".mp4")
@@ -228,12 +251,13 @@ def make_playback(
             "-map", f"0:{video_stream}", "-map", "0:a:0?", "-c:v", "libx264",
             "-preset", "veryfast", "-crf", "26",
             "-vf", "scale=-2:'trunc(min(720,ih)/2)*2'", "-pix_fmt", "yuv420p",
-            "-force_key_frames", f"expr:gte(t,n_forced*{KEYFRAME_SECONDS})",
+            "-force_key_frames", f"expr:gte(t,n_forced*{KEYFRAME_SECONDS})", *encode,
         ]  # fmt: skip
         content_type = "video/mp4"
     else:
         target = target_stem.with_suffix(".m4a")
-        video = ["-map", "0:a:0", "-vn"]
+        codec = ["-c:a", "copy"] if _can_copy_audio(source) else encode
+        video = ["-map", "0:a:0", "-vn", *codec]
         content_type = "audio/mp4"
     _run(
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source),
