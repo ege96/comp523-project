@@ -8,7 +8,7 @@ a live database row.
 
 import uuid
 from datetime import date, datetime
-from typing import Any
+from typing import Any, cast
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
@@ -31,7 +31,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import TSVECTOR, UUID
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, MappedColumn, mapped_column
 
 # Postgres's own default names, so constraints created by raw SQL before the ORM keep their names.
 NAMING_CONVENTION = {
@@ -90,8 +90,10 @@ def _one_of(column: str, values: tuple[str, ...]) -> str:
     return f"{column} IN ({', '.join(repr(v) for v in values)})"
 
 
-def _created_at() -> Mapped[datetime]:
-    return mapped_column(DateTime(timezone=True), server_default=func.now())
+def _created_at() -> MappedColumn[datetime]:
+    return cast(
+        MappedColumn[datetime], mapped_column(DateTime(timezone=True), server_default=func.now())
+    )
 
 
 class LanguageRow(Base):

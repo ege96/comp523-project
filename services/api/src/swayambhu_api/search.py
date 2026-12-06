@@ -184,7 +184,7 @@ def _hits(rows: Iterable[Row[Any]]) -> list[Hit]:
 
 def _keyword_query(
     viewer: CurrentViewer, q: str, where: list[ColumnElement[bool]], candidates: int
-) -> Select[Any]:
+) -> Select[*tuple[Any, ...]]:
     """The `candidates` best keyword moments, best first, with their position (`pos`)."""
     english_q = func.websearch_to_tsquery(_ENGLISH, q)
     simple_q = func.websearch_to_tsquery(_SIMPLE, q)
@@ -310,7 +310,7 @@ def _semantic_query(
     model: str,
     vector: list[float],
     candidates: int,
-) -> Select[Any]:
+) -> Select[*tuple[Any, ...]]:
     """Nearest chunks through the HNSW index (`vector_index`): at half precision, and with
     `hnsw.ef_search` set on every connection (db.py), it returns ~99% of exact search's top
     10. Without the index it scans every embedding, exactly."""
@@ -341,7 +341,7 @@ def _nearest_query(
     model: str,
     distance: ColumnElement[float],
     candidates: int,
-) -> Select[Any]:
+) -> Select[*tuple[Any, ...]]:
     """The `candidates` chunks with the nearest embedding, nearest first, with their
     position (`pos`).
 
@@ -391,7 +391,9 @@ def _candidates(
     """Keyword and semantic candidates in one round trip. "semantic" is missing when
     semantic search is unavailable."""
     vector = _query_vector(embedder, q)
-    queries: dict[Source, Select[Any]] = {"keyword": _keyword_query(viewer, q, where, candidates)}
+    queries: dict[Source, Select[*tuple[Any, ...]]] = {
+        "keyword": _keyword_query(viewer, q, where, candidates)
+    }
     if embedder is not None and vector is not None:
         queries["semantic"] = _semantic_query(viewer, where, embedder.name, vector, candidates)
     parts = []

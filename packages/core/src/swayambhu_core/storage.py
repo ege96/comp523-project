@@ -9,7 +9,7 @@ import hashlib
 import os
 import shutil
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -85,7 +85,7 @@ class LocalMediaStore:
             partial.unlink(missing_ok=True)
 
     @contextmanager
-    def local_copy(self, key: str) -> Iterator[Path]:
+    def local_copy(self, key: str) -> Generator[Path]:
         """A local file with the object's contents, valid inside the `with` block.
 
         On local disk this is the stored file itself, so callers must not modify it.

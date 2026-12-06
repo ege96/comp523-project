@@ -25,7 +25,7 @@ import os
 import re
 import shutil
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path, PurePosixPath
 from typing import Annotated
@@ -322,7 +322,7 @@ class UploadStorage(LocalFileStorage):
     saved offset, dropping bytes a refused or interrupted PATCH left past it."""
 
     @asynccontextmanager
-    async def lock(self, uid: str) -> AsyncIterator[None]:  # type: ignore[override]
+    async def lock(self, uid: str) -> AsyncGenerator[None]:
         async with super().lock(uid):
             await asyncio.to_thread(self._trim_to_offset, uid)
             yield
@@ -365,9 +365,9 @@ storage = UploadStorage(str(uploads_dir(get_settings())))
 router = create_tus_router(
     prefix="/api/uploads",
     max_size=get_settings().max_upload_bytes,
-    auth=require_upload_admin,  # type: ignore[arg-type]
-    pre_create_dep=check_new_upload,  # type: ignore[arg-type]
-    upload_complete_dep=finish_upload,  # type: ignore[arg-type]
+    auth=require_upload_admin,  # ty: ignore[invalid-argument-type]
+    pre_create_dep=check_new_upload,  # ty: ignore[invalid-argument-type]
+    upload_complete_dep=finish_upload,  # ty: ignore[invalid-argument-type]
     days_to_keep=get_settings().upload_retention_days,
     storage=storage,
     tags=["uploads"],

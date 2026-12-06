@@ -14,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-import onnxruntime as ort  # type: ignore[import-untyped]
+import onnxruntime as ort
 
 DATA_FILE = "model.onnx.data"
 

@@ -12,6 +12,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import IntEnum
+from typing import cast
 
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
@@ -53,7 +54,7 @@ class Job:
 
 def _raised_priority(priority: Priority) -> ColumnElement[int]:
     """An already-queued job keeps the higher of its priority and the new one."""
-    return func.greatest(JobRow.priority, int(priority))
+    return cast(ColumnElement[int], func.greatest(JobRow.priority, int(priority)))
 
 
 def enqueue(

@@ -9,7 +9,7 @@ import json
 import re
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -55,7 +55,7 @@ _liveness: ContextVar[_Liveness | None] = ContextVar("audio_liveness", default=N
 
 
 @contextmanager
-def supervised(heartbeat: Callable[[], None], timeout_seconds: float) -> Iterator[None]:
+def supervised(heartbeat: Callable[[], None], timeout_seconds: float) -> Generator[None]:
     """Within this block every FFmpeg and FFprobe run calls `heartbeat` periodically and is
     stopped after `timeout_seconds`. The runner wraps each job in it."""
     token = _liveness.set(_Liveness(heartbeat, timeout_seconds))
@@ -232,12 +232,13 @@ def _can_copy_audio(path: Path) -> bool:
     streams = json.loads(out).get("streams", [])
     if len(streams) != 1:
         return False
-    stream = streams[0]
+    stream: dict[str, object] = streams[0]
+    bit_rate = str(stream.get("bit_rate", ""))
     return (
         stream.get("codec_name") == "aac"
         and stream.get("profile") == "LC"
-        and str(stream.get("bit_rate", "")).isdigit()
-        and 0 < int(stream["bit_rate"]) <= MAX_COPY_BIT_RATE
+        and bit_rate.isdigit()
+        and 0 < int(bit_rate) <= MAX_COPY_BIT_RATE
     )
 
 
