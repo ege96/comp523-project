@@ -12,6 +12,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest>=8.3",
+    "pytest-xdist>=3.8.0",
     "ty>=1.2.0",
     "ruff>=0.6",
     "pytest-cov>=5",
@@ -26,6 +27,7 @@ packages = ["src/swayambhu_worker"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["../../tests/support"]
 markers = ["integration: needs a real Postgres with pgvector (set DATABASE_URL)"]
 addopts = "-m 'not integration'"
 

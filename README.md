@@ -101,7 +101,7 @@ cd services/worker && uv run ruff check . && uv run ty check && uv run pytest --
 cd apps/web        && npm run lint && npm run typecheck && npm run test:coverage
 ```
 
-Integration tests need a database whose name ends in `_test`; see [docs/architecture.md](docs/architecture.md#database-and-migrations).
+For integration-test database setup, see [architecture.md](docs/architecture.md#database-and-migrations).
 
 Dependabot opens one grouped PR a week for uv, npm, GitHub Actions and Docker base images (`.github/dependabot.yml`). Security updates arrive as their own PRs while Dependabot alerts are on in the repository settings.
 

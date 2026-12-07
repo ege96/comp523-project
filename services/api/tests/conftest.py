@@ -4,27 +4,28 @@ from pathlib import Path
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
-from sqlalchemy.engine import make_url
+from postgres_test_db import configure_test_database, require_test_database
 from sqlalchemy.orm import Session
 
 from swayambhu_api.config import Settings, get_settings
 from swayambhu_api.db import new_session
-from swayambhu_api.main import app
 from swayambhu_api.migrate import alembic_config
 
 
-@pytest.fixture
-def integration_settings() -> Settings:
-    """Settings for integration tests, which wipe tables and roll migrations back and forth.
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session: pytest.Session) -> None:
+    # main imports uploads, which calls and caches get_settings() at import time.
+    url = configure_test_database(session, Settings().database_url)
+    if url is not None:
+        if get_settings.cache_info().currsize and get_settings().database_url != url:
+            raise pytest.UsageError("API settings were cached before test database setup.")
+        command.upgrade(alembic_config(url), "head")
 
-    Refuses any database whose name doesn't end in `_test`, so a DATABASE_URL left pointing
-    at a real database can't be wiped by running the tests.
-    """
-    settings = Settings()
-    name = make_url(settings.database_url).database or ""
-    if not name.endswith("_test"):
-        pytest.fail(f"Refusing to run integration tests against database {name!r}: use *_test")
-    return settings
+
+@pytest.fixture
+def integration_settings(pytestconfig: pytest.Config) -> Settings:
+    """Settings for integration tests that wipe tables and exercise migrations."""
+    return Settings(database_url=require_test_database(pytestconfig))
 
 
 @pytest.fixture
@@ -50,6 +51,8 @@ def settings(integration_settings: Settings, tmp_path: Path) -> Settings:
 
 @pytest.fixture
 def client(settings: Settings) -> Iterator[TestClient]:
+    from swayambhu_api.main import app
+
     app.dependency_overrides[get_settings] = lambda: settings
     yield TestClient(app)
     app.dependency_overrides.clear()

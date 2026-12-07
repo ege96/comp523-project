@@ -16,15 +16,15 @@ repos:
     hooks:
       - id: ruff-api
         name: ruff (api)
-        entry: uv run --directory services/api ruff check --fix
+        entry: uv run --directory services/api ruff check . ../../tests/support --fix
         language: system
-        files: ^services/api/.*\.py$
+        files: ^(services/api/.*\.py|tests/support/.*\.py)$
         pass_filenames: false
       - id: ruff-format-api
         name: ruff format (api)
-        entry: uv run --directory services/api ruff format
+        entry: uv run --directory services/api ruff format . ../../tests/support
         language: system
-        files: ^services/api/.*\.py$
+        files: ^(services/api/.*\.py|tests/support/.*\.py)$
         pass_filenames: false
       - id: ruff-perf
         name: ruff (perf)
