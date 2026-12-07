@@ -26,12 +26,8 @@ export type UploadHandle = {
 const TARGET_CHUNK_BYTES = 16 * 1024 * 1024;
 
 /**
- * How many bytes the next PATCH sends when `remaining` are still to go.
- *
- * UNC's web firewall, in front of CloudApps, inspects request bodies under about 10 MB and
- * refuses most binary ones with an HTML 403; larger bodies pass. So no piece is smaller than
- * 16 MiB unless the whole rest of the file is: the file is split into pieces of 16 to 32 MiB
- * of near-equal size, and the last piece is never a small remainder.
+ * Size of the next PATCH. UNC's firewall blocks off-campus binary bodies under ~10 MB, so
+ * pieces are 16-32 MiB of near-equal size and never end in a small remainder.
  */
 export function nextChunkBytes(remaining: number): number {
   if (remaining <= 2 * TARGET_CHUNK_BYTES) return remaining;
@@ -85,7 +81,7 @@ export function uploadErrorMessage(error: unknown): string {
       )
       .join("; ");
   }
-  // The API's own refusals carry a detail, except on HEAD, which has no body.
+  // Our own 401/403s carry a detail, except on HEAD (no body).
   if (res.getStatus() === 401 || res.getStatus() === 403)
     return "Your sign-in has expired or isn't an admin account. Sign in again and retry.";
   return `The archive refused the upload (HTTP ${String(res.getStatus())}).`;
@@ -127,8 +123,7 @@ export function startUpload(
       },
       onAfterResponse: (_req, res) => {
         interviewId = res.getHeader(INTERVIEW_ID_HEADER) ?? interviewId;
-        // tus reads chunkSize before each PATCH. After a resume or a retry the server's offset
-        // can be anywhere, so the pieces are sized again from there.
+        // Re-size from the server's offset, which can be anywhere after a resume or retry.
         const offset = Number(res.getHeader("Upload-Offset"));
         if (upload && Number.isInteger(offset) && offset < file.size)
           upload.options.chunkSize = nextChunkBytes(file.size - offset);

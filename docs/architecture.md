@@ -47,7 +47,7 @@ In the web app this is **Upload & review** (`/admin`): pick or drop one or more 
 The protocol, for scripts:
 
 1. `POST /api/uploads` with `Upload-Length` and `Upload-Metadata`, and no body. Metadata keys: `title`, `filename`, `filetype` (required); `language` (`en`, `ne`, `new`), `interviewee_id` or `interviewee_name`, `recorded_on` (`YYYY`, `YYYY-MM` or `YYYY-MM-DD`) (optional). Bad metadata, and a file too big for the space left (507), are refused here, before any bytes are sent.
-2. `PATCH` the returned `Location` in chunks of at most `UPLOAD_CHUNK_MAX_BYTES`. `HEAD` on it tells you where to resume. On CloudApps keep every chunk at 10 MB or more (except a file smaller than that): UNC's firewall refuses smaller binary bodies (see the troubleshooting table in `docs/deploy-cloudapps.md`).
+2. `PATCH` the returned `Location` in chunks of at most `UPLOAD_CHUNK_MAX_BYTES`. `HEAD` on it tells you where to resume. On CloudApps, keep chunks at 10 MB or more: UNC's firewall blocks smaller ones from off-campus.
 3. The last PATCH's response has the new interview's id in `Upload-Interview-Id`. The interview is Private and its processing is already queued.
 
 With the Python client `tuspy`, which resumes and chunks for you:

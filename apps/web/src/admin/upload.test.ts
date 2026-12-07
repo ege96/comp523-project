@@ -175,8 +175,7 @@ it("lets the DELETE that discards a stopped upload go out", async () => {
 const MiB = 1024 * 1024;
 
 it("never sends a piece under 16 MiB unless that is all that is left", () => {
-  // UNC's firewall refuses binary bodies under about 10 MB. 41,072,205 bytes used to end in a
-  // 7 MiB piece.
+  // 41,072,205 bytes used to end in a 7 MiB piece, which UNC's firewall blocks.
   for (const size of [1, 10 * MiB, 32 * MiB, 32 * MiB + 1, 41_072_205, 48 * MiB + 1, 3e9]) {
     const pieces: number[] = [];
     for (let sent = 0; sent < size;) {
@@ -202,7 +201,7 @@ it("sizes the pieces again from the offset the server reports", async () => {
   if (!options) throw new Error("no upload created");
   expect(options.chunkSize).toBe(nextChunkBytes(100 * MiB));
 
-  // A resume finds 60 MiB on the server: the last 40 MiB go as two 20 MiB pieces.
+  // Resuming at 60 MiB: the last 40 MiB go as two 20 MiB pieces.
   await options.onAfterResponse?.(
     null as never,
     response(200, "", { "Upload-Offset": String(60 * MiB) }),
