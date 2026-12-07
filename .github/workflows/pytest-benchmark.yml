@@ -1,0 +1,79 @@
+name: Pytest worker benchmark
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/pytest-benchmark.yml
+      - scripts/benchmark_pytest.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pytest-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'ci/pytest-parallel-experiment'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [api, worker]
+        trial: [0, 1, 2]
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: swayambhu
+          POSTGRES_DB: benchmark_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U swayambhu -d benchmark_test"
+          --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://swayambhu@localhost:5432/benchmark_test
+    defaults:
+      run:
+        working-directory: services/${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: uv
+        name: Use the images' uv version
+        working-directory: .
+        run: |
+          api=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/api/Dockerfile)
+          worker=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/worker/Dockerfile)
+          [ -n "$api" ] && [ "$api" = "$worker" ] || { echo "uv tags differ or missing"; exit 1; }
+          echo "version=$api" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ steps.uv.outputs.version }}
+          python-version: "3.12"
+          cache-python: true
+          cache-suffix: pytest-benchmark-${{ matrix.suite }}
+          cache-dependency-glob: services/${{ matrix.suite }}/uv.lock
+      - name: Install the worker image's FFmpeg
+        if: matrix.suite == 'worker'
+        run: |
+          id=$(docker create mwader/static-ffmpeg:9.1)
+          sudo docker cp "$id:/ffmpeg" /usr/local/bin/ffmpeg
+          sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
+          docker rm "$id"
+      - run: uv sync --frozen
+      - name: Compare serial, two and four workers
+        run: >-
+          uv run --frozen python ../../scripts/benchmark_pytest.py
+          --suite "${{ matrix.suite }}" --trial "${{ matrix.trial }}"
+          --output "$RUNNER_TEMP/pytest-benchmark"
+      - name: Upload timings, logs, test identities and coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pytest-${{ matrix.suite }}-trial-${{ matrix.trial }}
+          path: ${{ runner.temp }}/pytest-benchmark
+          if-no-files-found: error
