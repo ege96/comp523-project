@@ -234,3 +234,4 @@ Do this daily or before any big change, and always before a deploy that includes
 | Pods stuck in `ImagePullBackOff` right after the first deploy | The first builds haven't finished | Wait for `oc get builds` to show Complete; they roll out by themselves |
 | `oc create` or `oc apply` says `exceeded quota` | The project's quota is smaller than the defaults | `oc describe quota`; lower the volume sizes in `secrets.env`, or ask ITS for more |
 | Uploads fail near the end | Media volume full | Check disk space (§4); ask ITS for more storage |
+| An upload fails with "UNC's web firewall blocked part of this upload" | UNC's firewall blocks off-campus binary request bodies under about 10 MB (the web app sends 16 MiB or larger pieces, so this hits files under 10 MB) | Upload on UNC's VPN, or ask ITS to exempt `PATCH /api/uploads/*` on this hostname, quoting the support ID |

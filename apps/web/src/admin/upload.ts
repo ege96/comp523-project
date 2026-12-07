@@ -23,7 +23,16 @@ export type UploadHandle = {
 };
 
 // The API refuses chunks over 64 MiB; smaller ones also lose less on a dropped connection.
-const CHUNK_BYTES = 16 * 1024 * 1024;
+const TARGET_CHUNK_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Size of the next PATCH. UNC's firewall blocks off-campus binary bodies under ~10 MB, so
+ * pieces are 16-32 MiB of near-equal size and never end in a small remainder.
+ */
+export function nextChunkBytes(remaining: number): number {
+  if (remaining <= 2 * TARGET_CHUNK_BYTES) return remaining;
+  return Math.ceil(remaining / Math.floor(remaining / TARGET_CHUNK_BYTES));
+}
 /** Thrown from a request about to go out after Stop. */
 class UploadStopped extends Error {}
 
@@ -57,6 +66,12 @@ export function uploadErrorMessage(error: unknown): string {
     detail = undefined;
   }
   if (typeof detail === "string") return detail;
+  const supportId = /support identifier:\s*(\d+)/i.exec(res.getBody())?.[1];
+  if (supportId)
+    return (
+      `UNC's web firewall blocked part of this upload (support ID ${supportId}). ` +
+      "Ask the archive's operator to report it to UNC ITS with that ID."
+    );
   if (Array.isArray(detail)) {
     // Pydantic errors: [{loc: ["title"], msg: "..."}]
     return detail
@@ -66,6 +81,7 @@ export function uploadErrorMessage(error: unknown): string {
       )
       .join("; ");
   }
+  // Our own 401/403s carry a detail, except on HEAD (no body).
   if (res.getStatus() === 401 || res.getStatus() === 403)
     return "Your sign-in has expired or isn't an admin account. Sign in again and retry.";
   return `The archive refused the upload (HTTP ${String(res.getStatus())}).`;
@@ -95,7 +111,7 @@ export function startUpload(
     upload = new Upload(file, {
       endpoint: `${API_BASE_URL}/api/uploads`,
       metadata: tusMetadata,
-      chunkSize: CHUNK_BYTES,
+      chunkSize: nextChunkBytes(file.size),
       retryDelays: RETRY_DELAYS_MS,
       removeFingerprintOnSuccess: true,
       onBeforeRequest: async (req) => {
@@ -107,6 +123,10 @@ export function startUpload(
       },
       onAfterResponse: (_req, res) => {
         interviewId = res.getHeader(INTERVIEW_ID_HEADER) ?? interviewId;
+        // Re-size from the server's offset, which can be anywhere after a resume or retry.
+        const offset = Number(res.getHeader("Upload-Offset"));
+        if (upload && Number.isInteger(offset) && offset < file.size)
+          upload.options.chunkSize = nextChunkBytes(file.size - offset);
       },
       // A request already on its way can still report progress; after Stop, the row stays
       // stopped.
