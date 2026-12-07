@@ -75,11 +75,13 @@ cd ../worker && uv sync && uv run python -m swayambhu_worker   # no HTTP listene
 
 ## Checks
 
+Python uses ty with Ruff annotation checks.
+
 CI runs on every PR. Treat these as required checks when you set up branch protection:
 
 | Job | What it runs |
 |---|---|
-| `api`, `worker`, `core`, `providers` | ruff lint and format, mypy `--strict`, pytest with at least 80% coverage, `pip-audit` of runtime dependencies. The API job also runs integration tests against Postgres + pgvector. |
+| `api`, `worker`, `core`, `providers` | ruff lint and format, ty plus Ruff annotation checks, pytest with at least 80% coverage, `pip-audit` of runtime dependencies. The API job also runs integration tests against Postgres + pgvector. |
 | `web` | ESLint (strict, type-checked), Prettier, `tsc`, Vitest with at least 80% coverage, Vite build, `npm audit` of runtime dependencies |
 | `pre-commit` | Every hook in `.pre-commit-config.yaml`, including private-key and large-file checks |
 | `docker` | hadolint on each Dockerfile, an image build with a layer cache, a run as an arbitrary non-root UID (like OpenShift), and the image size in the job summary |
@@ -94,8 +96,8 @@ pre-commit run --all-files
 Or by hand:
 
 ```sh
-cd services/api    && uv run ruff check . && uv run mypy && uv run pytest --cov
-cd services/worker && uv run ruff check . && uv run mypy && uv run pytest --cov
+cd services/api    && uv run ruff check . && uv run ty check && uv run pytest --cov
+cd services/worker && uv run ruff check . && uv run ty check && uv run pytest --cov
 cd apps/web        && npm run lint && npm run typecheck && npm run test:coverage
 ```
 

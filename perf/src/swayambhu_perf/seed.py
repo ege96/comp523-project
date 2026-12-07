@@ -31,6 +31,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import LiteralString
 
 import numpy as np
 import psycopg
@@ -302,9 +303,12 @@ def _format(vector: np.ndarray) -> str:
 
 
 def _copy(
-    cur: psycopg.Cursor[tuple[object, ...]], target: str, rows: Sequence[tuple[object, ...]]
+    cur: psycopg.Cursor[tuple[object, ...]],
+    target: LiteralString,
+    rows: Sequence[tuple[object, ...]],
 ) -> None:
-    with cur.copy(f"COPY {target} FROM STDIN") as copy:  # target is a constant from this module
+    # target is a constant from this module.
+    with cur.copy(f"COPY {target} FROM STDIN") as copy:
         for row in rows:
             copy.write_row(row)
 

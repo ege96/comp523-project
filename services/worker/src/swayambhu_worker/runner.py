@@ -79,6 +79,8 @@ class JobRunner:
             self._failed(job, str(exc), str(exc), retryable=False)
         except (AudioError, FileNotFoundError) as exc:
             self._failed(job, str(exc), explain(job.kind, exc), retryable=False)
+        except audio.TransientMediaError as exc:
+            self._failed(job, str(exc), explain(job.kind, exc), retryable=True)
         except ProviderError as exc:
             self._failed(job, str(exc), explain(job.kind, exc), retryable=exc.retryable)
         except Exception as exc:
@@ -96,7 +98,7 @@ class JobRunner:
         try:
             with self._new_session() as session:
                 engine = session.get_bind()
-            search_index.ensure(engine, self._providers.embedder.name)  # type: ignore[arg-type]
+            search_index.ensure(engine, self._providers.embedder.name)  # ty: ignore[invalid-argument-type]
         except Exception:
             log.exception("could not build the search index; search scans every embedding")
 

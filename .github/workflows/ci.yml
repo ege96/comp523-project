@@ -55,7 +55,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy
+      - run: uv run ty check
       - name: Audit runtime dependencies
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
@@ -113,7 +113,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy
+      - run: uv run ty check
       # Unit and integration tests together: the pipeline is only covered against Postgres.
       - run: uv run pytest --cov -m ""
       - name: Audit runtime dependencies
@@ -161,7 +161,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy
+      - run: uv run ty check
       - name: Test against Postgres + pgvector
         run: |
           for f in ../db/init/*.sql; do psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"; done
@@ -193,7 +193,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy
+      - run: uv run ty check
       - run: uv run pytest --cov
       - name: Audit runtime dependencies
         run: |
@@ -226,7 +226,7 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy
+      - run: uv run ty check
       - run: uv run pytest --cov
       - name: Audit runtime dependencies
         run: |

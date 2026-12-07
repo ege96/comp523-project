@@ -111,7 +111,8 @@ def get_transcript(
         .outerjoin(AdminRow, SegmentRow.edited_by == AdminRow.id)
         .where(SegmentRow.interview_id == interview_id)
         .order_by(SegmentRow.seq)
-    )
+    ).all()
+    session.close()
     return AdminSegmentList(items=[_to_admin_segment(row, email) for row, email in rows])
 
 

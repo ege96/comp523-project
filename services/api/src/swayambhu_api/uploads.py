@@ -17,12 +17,16 @@ Every tus route is admin-only. The final PATCH's response carries the new interv
 id in `Upload-Interview-Id`.
 """
 
+import asyncio
+import errno
+import json
 import mimetypes
+import os
 import re
 import shutil
 import uuid
-from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path, PurePosixPath
 from typing import Annotated
 
@@ -121,6 +125,9 @@ def require_upload_admin(request: Request, admin: CurrentAdmin, settings: Settin
     headers = request.headers
     if "upload-concat" in headers:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Concatenated uploads aren't supported")
+    if "upload-defer-length" in headers:
+        # A length sent later would skip the size and free-space checks made at creation.
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Send Upload-Length when creating")
     if request.method == "POST" and int(headers.get("content-length") or 0) > 0:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, "Create the upload without a body, then PATCH it"
@@ -165,7 +172,7 @@ def check_new_upload(session: DbSession, settings: SettingsDep) -> PreCreate:
         size = info.get("size")
         if not isinstance(size, int):
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Upload-Length is required")
-        if size == 0:
+        if size <= 0:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "The file is empty")
         if size > settings.max_upload_bytes:
             raise HTTPException(
@@ -309,17 +316,58 @@ def storage_space(_admin: CurrentAdmin, settings: SettingsDep) -> StorageSpace:
     )
 
 
+class UploadStorage(LocalFileStorage):
+    """tuspyserver advances the offset even when writing fails, which can finish a truncated
+    original. Here a failed write refuses the PATCH, and taking the lock trims the file to the
+    saved offset, dropping bytes a refused or interrupted PATCH left past it."""
+
+    @asynccontextmanager
+    async def lock(self, uid: str) -> AsyncGenerator[None]:
+        async with super().lock(uid):
+            await asyncio.to_thread(self._trim_to_offset, uid)
+            yield
+
+    async def append(self, uid: str, chunk: bytes) -> None:
+        await asyncio.to_thread(self._write, uid, chunk)
+
+    async def flush(self, uid: str) -> None:
+        await asyncio.to_thread(self._write, uid, b"")
+
+    def _write(self, uid: str, chunk: bytes) -> None:
+        try:
+            with open(self._path(uid), "ab") as f:
+                f.write(chunk)
+                if not chunk:
+                    os.fsync(f.fileno())
+        except OSError as e:
+            self._trim_to_offset(uid)
+            full = e.errno in (errno.ENOSPC, errno.EDQUOT)
+            raise HTTPException(
+                status.HTTP_507_INSUFFICIENT_STORAGE
+                if full
+                else status.HTTP_500_INTERNAL_SERVER_ERROR,
+                "The storage is full" if full else "Could not save this part of the upload",
+            ) from e
+
+    def _trim_to_offset(self, uid: str) -> None:
+        with suppress(OSError, ValueError):
+            offset = json.loads(Path(self._info_path(uid)).read_text())["offset"]
+            path = Path(self._path(uid))
+            if isinstance(offset, int) and 0 <= offset < path.stat().st_size:
+                os.truncate(path, offset)
+
+
 # Built once at import: tuspyserver fixes its directory and size limit when the router is
 # made. Tests point `storage.files_dir` somewhere else.
-storage = LocalFileStorage(str(uploads_dir(get_settings())))
+storage = UploadStorage(str(uploads_dir(get_settings())))
 # tuspyserver's hints say the hooks return None and `auth` takes no arguments; at runtime it
 # runs them as FastAPI dependencies and awaits what they return.
 router = create_tus_router(
     prefix="/api/uploads",
     max_size=get_settings().max_upload_bytes,
-    auth=require_upload_admin,  # type: ignore[arg-type]
-    pre_create_dep=check_new_upload,  # type: ignore[arg-type]
-    upload_complete_dep=finish_upload,  # type: ignore[arg-type]
+    auth=require_upload_admin,  # ty: ignore[invalid-argument-type]
+    pre_create_dep=check_new_upload,  # ty: ignore[invalid-argument-type]
+    upload_complete_dep=finish_upload,  # ty: ignore[invalid-argument-type]
     days_to_keep=get_settings().upload_retention_days,
     storage=storage,
     tags=["uploads"],

@@ -16,7 +16,7 @@ import { theme } from "./theme";
 
 // Created once per page load, not per render.
 const queryClient = createQueryClient();
-const router = createAppRouter();
+const router = createAppRouter(queryClient);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root element");

@@ -15,7 +15,7 @@ import asyncio
 import logging
 import random
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from typing import Annotated, Final
 
@@ -57,7 +57,7 @@ class ChangeHub:
         self._task: asyncio.Task[None] | None = None
 
     @asynccontextmanager
-    async def subscribe(self) -> AsyncIterator[asyncio.Queue[str]]:
+    async def subscribe(self) -> AsyncGenerator[asyncio.Queue[str]]:
         queue: asyncio.Queue[str] = asyncio.Queue(maxsize=QUEUE_SIZE)
         self._subscribers.add(queue)
         if self._task is None or self._task.done():

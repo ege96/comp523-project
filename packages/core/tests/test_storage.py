@@ -1,3 +1,5 @@
+import errno
+import shutil
 from pathlib import Path
 
 import pytest
@@ -47,6 +49,32 @@ def test_put_can_move_instead_of_copying(tmp_path: Path) -> None:
     assert not upload.exists()
     with store.local_copy("a/original.wav") as stored:
         assert stored.read_bytes() == b"audio"
+
+
+@pytest.mark.parametrize("move", [False, True])
+def test_a_failed_put_leaves_no_partial_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, move: bool
+) -> None:
+    def disk_full(source: Path, target: Path) -> None:
+        target.write_bytes(b"au")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(shutil, "move" if move else "copyfile", disk_full)
+    upload = tmp_path / "upload"
+    upload.write_bytes(b"audio")
+    with pytest.raises(OSError, match="No space"):
+        LocalMediaStore(tmp_path / "media").put("a/original.wav", upload, move=move)
+    assert list((tmp_path / "media" / "a").iterdir()) == []
+    assert upload.read_bytes() == b"audio"
+
+
+def test_a_move_that_cannot_be_published_keeps_the_only_copy(tmp_path: Path) -> None:
+    (tmp_path / "media" / "a" / "original.wav").mkdir(parents=True)  # replace() fails on it
+    upload = tmp_path / "upload"
+    upload.write_bytes(b"audio")
+    with pytest.raises(OSError):
+        LocalMediaStore(tmp_path / "media").put("a/original.wav", upload, move=True)
+    assert (tmp_path / "media" / "a" / "original.wav.partial").read_bytes() == b"audio"
 
 
 def test_put_keeping_source_leaves_the_source_for_the_caller_to_delete(tmp_path: Path) -> None:

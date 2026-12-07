@@ -255,6 +255,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         random.Random(523).shuffle(queries)  # noqa: S311 (fixed order, mixed kinds)
     settings = Settings()
 
+    rows: dict[str, dict[str, float]] = {}
     result: object
     if args.command == "latency":
         rows = latency(args.url, queries, args.runs)

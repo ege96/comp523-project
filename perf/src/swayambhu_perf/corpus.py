@@ -284,7 +284,7 @@ def load_vectors(directory: Path) -> np.ndarray:
 
 
 def read_corpus(directory: Path) -> tuple[dict[str, object], list[Interview], list[Label]]:
-    manifest = json.loads((directory / "manifest.json").read_text())
+    manifest: dict[str, object] = json.loads((directory / "manifest.json").read_text())
     interviews = []
     with (directory / "interviews.jsonl").open(encoding="utf-8") as f:
         for line in f:

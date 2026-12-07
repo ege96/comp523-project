@@ -7,7 +7,7 @@ instead of the provider's raw response. The raw error is still kept in the job's
 
 from swayambhu_providers import ProviderError
 
-from swayambhu_worker.audio import AudioError
+from swayambhu_worker.audio import AudioError, TransientMediaError
 
 # Who did the work, in words an admin knows. Provider names stay out: they're config.
 _SERVICE = {
@@ -58,6 +58,11 @@ def explain(kind: str, exc: BaseException) -> str:
         return (
             "The recording couldn't be read. The file may be damaged or in an unusual "
             "format. Try converting it to MP3 or MP4 and uploading it again."
+        )
+    if isinstance(exc, TransientMediaError):
+        return (
+            "The worker ran out of memory or disk space, or was interrupted, while processing "
+            f"the recording. {_RETRY}; if it happens again, {_OPERATOR}."
         )
     if isinstance(exc, FileNotFoundError):
         return (

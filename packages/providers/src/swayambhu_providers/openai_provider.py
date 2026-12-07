@@ -5,6 +5,7 @@ production use; they change often.
 """
 
 from collections.abc import Sequence
+from typing import cast
 
 import httpx2 as httpx
 
@@ -21,7 +22,7 @@ OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 def _post(client: httpx.Client, path: str, **kwargs: object) -> dict[str, object]:
     try:
-        response = client.post(path, **kwargs)  # type: ignore[arg-type]
+        response = client.post(path, **kwargs)  # ty: ignore[invalid-argument-type]
     except httpx.TimeoutException as exc:
         raise ProviderError(f"OpenAI timed out: {exc}", retryable=True) from exc
     except httpx.TransportError as exc:
@@ -33,7 +34,7 @@ def _post(client: httpx.Client, path: str, **kwargs: object) -> dict[str, object
         raise ProviderError("OpenAI returned a response that is not JSON", retryable=False) from exc
     if not isinstance(data, dict):
         raise ProviderError("OpenAI returned an unexpected response shape", retryable=False)
-    return data
+    return cast(dict[str, object], data)
 
 
 def openai_client(
@@ -131,7 +132,7 @@ class OpenAIEmbedder:
             if self._dimensions:
                 body["dimensions"] = self._dimensions
             data = _post(self._client, "/embeddings", json=body)
-            vectors.extend(self._parse_batch(data, len(body["input"])))  # type: ignore[arg-type]
+            vectors.extend(self._parse_batch(data, len(body["input"])))
         return vectors
 
     def _parse_batch(self, data: dict[str, object], count: int) -> list[list[float]]:

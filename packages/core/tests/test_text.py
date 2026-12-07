@@ -1,3 +1,7 @@
+import hashlib
+import random
+import unicodedata
+
 from swayambhu_core.models import SegmentRow
 from swayambhu_core.text import english_edit_is_stale, english_is_stale, translation_fingerprint
 
@@ -33,3 +37,30 @@ def test_an_english_edit_needs_checking_once_the_original_changes_after_it() -> 
     assert not english_is_stale(edited) and english_edit_is_stale(edited)
     edited.english_edit_source_hash = translation_fingerprint("दोस्रो कुरा")  # admin saved it
     assert not english_edit_is_stale(edited)
+
+
+def reference_fingerprint(text: str) -> str:
+    """The original implementation: stored hashes were made with it."""
+    normalized = unicodedata.normalize("NFC", text).casefold()
+    words = "".join(" " if unicodedata.category(c)[0] in "PZC" else c for c in normalized)
+    return hashlib.sha256(" ".join(words.split()).encode()).hexdigest()
+
+
+def test_fingerprints_match_the_ones_already_stored() -> None:
+    rng = random.Random(523)  # noqa: S311
+    alphabets = [
+        range(0x00, 0x180),  # ASCII, Latin-1, controls
+        range(0x300, 0x370),  # combining marks
+        range(0x900, 0x980),  # Devanagari, danda
+        range(0x2000, 0x2070),  # spaces, joiners, punctuation
+        range(0xE000, 0xE010),  # private use
+        range(0x1F300, 0x1F650),  # emoji
+        range(0x11400, 0x11480),  # Newa
+        range(0x10FFF0, 0x110000),  # unassigned
+    ]
+    for _ in range(3000):
+        chars = [chr(rng.choice(rng.choice(alphabets))) for _ in range(rng.randrange(60))]
+        if rng.random() < 0.2:
+            chars.append(chr(rng.randrange(0xE000, 0x110000)))
+        text = "".join(chars)
+        assert translation_fingerprint(text) == reference_fingerprint(text), repr(text)
