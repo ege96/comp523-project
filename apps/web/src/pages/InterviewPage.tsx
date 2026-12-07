@@ -22,7 +22,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { ApiError, interviewQueries } from "../api/client";
 import type { InterviewDetail, Segment } from "../api/schemas";
 import { useAuth } from "../auth/useAuth";
-import { englishText, toVtt } from "../captions";
+import { englishText, splitCue, toVtt } from "../captions";
 import { ArrowBackIcon, CheckIcon, EditIcon, LinkIcon, SearchIcon } from "../components/icons";
 import { InterviewChips } from "../components/InterviewChips";
 import { LinePair } from "../components/LinePair";
@@ -502,18 +502,19 @@ const VIDEO_HEIGHT_WIDE = "calc(100dvh - 11rem)";
 type Caption = { label: string; srcLang: string; vtt: string; isDefault: boolean };
 
 // Video captions from the transcript: the original (default) and English where there is some.
+// Each track splits its own lines into short captions, since the two languages differ in length.
 function captionTracks(segments: Segment[], language: string | undefined): Caption[] {
   if (segments.length === 0) return [];
   const original: Caption = {
     label: "Original (machine transcript)",
     srcLang: language ?? segments[0]?.language ?? "und",
-    vtt: toVtt(segments.map((s) => ({ ...s, text: s.original_text }))),
+    vtt: toVtt(segments.flatMap((s) => splitCue({ ...s, text: s.original_text }))),
     isDefault: true,
   };
   if (segments.every((s) => s.english_text === null)) return [original];
   const english = segments.flatMap((s) => {
     const text = englishText(s);
-    return text === null ? [] : [{ ...s, text }];
+    return text === null ? [] : splitCue({ ...s, text });
   });
   return [
     original,
