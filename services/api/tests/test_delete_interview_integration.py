@@ -277,12 +277,13 @@ def test_a_change_waiting_on_a_delete_finds_it_gone(
 
 
 def _wait_until_blocked(session: Session) -> None:
-    """Until some other connection is waiting for a row lock."""
+    """Wait for a lock on another connection in this test database."""
     for _ in range(200):
         if session.scalar(
             text(
                 "SELECT count(*) FROM pg_stat_activity"
                 " WHERE wait_event_type = 'Lock' AND pid <> pg_backend_pid()"
+                " AND datname = current_database()"
             )
         ):
             return
