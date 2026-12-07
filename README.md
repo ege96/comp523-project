@@ -101,20 +101,7 @@ cd services/worker && uv run ruff check . && uv run ty check && uv run pytest --
 cd apps/web        && npm run lint && npm run typecheck && npm run test:coverage
 ```
 
-API and worker integration tests create and remove a separate pgvector database for each
-pytest process. `DATABASE_URL` supplies the connection details; its role needs `CREATEDB`,
-access to the `postgres` maintenance database, and permission to install pgvector. From
-either service directory, run `uv run pytest --cov -m '' -n 2` to include integration tests
-with two processes. Default unit-only runs need no database. Perf tests still require an
-explicit `*_test` database; see [docs/architecture.md](docs/architecture.md#database-and-migrations).
-
-Keep parametrized test collection deterministic, declare integration dependencies through
-fixtures and markers, and place reusable infrastructure in `tests/support`. Tests that
-exercise commits, locks, notifications or migrations retain real PostgreSQL transactions.
-
-The `Pytest worker benchmark` workflow compares serial, two-process and four-process runs,
-including test identities, outcomes and executed coverage. Run it manually or add the
-`benchmark-pytest` label to a PR; normal pushes do not run the benchmark.
+For integration-test database setup, see [architecture.md](docs/architecture.md#database-and-migrations).
 
 Dependabot opens one grouped PR a week for uv, npm, GitHub Actions and Docker base images (`.github/dependabot.yml`). Security updates arrive as their own PRs while Dependabot alerts are on in the repository settings.
 

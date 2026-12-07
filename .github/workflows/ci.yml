@@ -53,8 +53,8 @@ jobs:
           cache-suffix: api
           cache-dependency-glob: services/api/uv.lock
       - run: uv sync --frozen
-      - run: uv run ruff check . ../../tests/support ../../scripts/benchmark_pytest.py
-      - run: uv run ruff format --check . ../../tests/support ../../scripts/benchmark_pytest.py
+      - run: uv run ruff check . ../../tests/support
+      - run: uv run ruff format --check . ../../tests/support
       - run: uv run ty check
       - name: Audit runtime dependencies
         run: |
