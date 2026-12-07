@@ -100,12 +100,19 @@ def server(settings: Settings) -> Iterator[str]:
     server = uvicorn.Server(uvicorn.Config(app, port=port, log_config=None))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
-    while not server.started:
-        time.sleep(0.01)
-    yield f"http://127.0.0.1:{port}"
-    server.should_exit = True
-    thread.join(timeout=10)
-    app.dependency_overrides.clear()
+    try:
+        deadline = time.monotonic() + 10
+        while not server.started:
+            if not thread.is_alive():
+                pytest.fail("Live server exited before startup completed")
+            if time.monotonic() >= deadline:
+                pytest.fail("Live server did not start within 10 seconds")
+            time.sleep(0.01)
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture
