@@ -13,6 +13,7 @@ permissions:
   contents: read
 
 jobs:
+  # Match deployed Python; give each Python job a cache scoped to its own lockfile.
   api:
     runs-on: ubuntu-latest
     defaults:
@@ -36,9 +37,21 @@ jobs:
       DATABASE_URL: postgresql://swayambhu@localhost:5432/swayambhu_test
     steps:
       - uses: actions/checkout@v7
+      - id: uv
+        name: Use the images' uv version
+        working-directory: .
+        run: |
+          api=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/api/Dockerfile)
+          worker=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/worker/Dockerfile)
+          [ -n "$api" ] && [ "$api" = "$worker" ] || { echo "uv tags differ or missing: api=$api worker=$worker"; exit 1; }
+          echo "version=$api" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v7
         with:
+          version: ${{ steps.uv.outputs.version }}
+          python-version: "3.12"
+          cache-python: true
           cache-suffix: api
+          cache-dependency-glob: services/api/uv.lock
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -46,7 +59,7 @@ jobs:
       - name: Audit runtime dependencies
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --progress-spinner off
+          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --progress-spinner off
       # Unit and integration tests together, so coverage counts the routes that only make
       # sense against Postgres (interviews, uploads).
       - name: Test against Postgres + pgvector
@@ -76,12 +89,24 @@ jobs:
       DATABASE_URL: postgresql://swayambhu@localhost:5432/swayambhu_worker_test
     steps:
       - uses: actions/checkout@v7
+      - id: uv
+        name: Use the images' uv version
+        working-directory: .
+        run: |
+          api=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/api/Dockerfile)
+          worker=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/worker/Dockerfile)
+          [ -n "$api" ] && [ "$api" = "$worker" ] || { echo "uv tags differ or missing: api=$api worker=$worker"; exit 1; }
+          echo "version=$api" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v7
         with:
+          version: ${{ steps.uv.outputs.version }}
+          python-version: "3.12"
+          cache-python: true
           cache-suffix: worker
+          cache-dependency-glob: services/worker/uv.lock
       - name: Install FFmpeg (the static build the worker image uses; bump both together)
         run: |
-          id=$(docker create mwader/static-ffmpeg:9.0.2-1)
+          id=$(docker create mwader/static-ffmpeg:9.1)
           sudo docker cp "$id:/ffmpeg" /usr/local/bin/ffmpeg
           sudo docker cp "$id:/ffprobe" /usr/local/bin/ffprobe
           docker rm "$id"
@@ -94,7 +119,7 @@ jobs:
       - name: Audit runtime dependencies
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --progress-spinner off
+          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --progress-spinner off
 
   perf:
     # perf/: development-only benchmark tools (not in any image). Their integration tests run
@@ -118,7 +143,21 @@ jobs:
       DATABASE_URL: postgresql://swayambhu@localhost:5432/swayambhu_perf_test
     steps:
       - uses: actions/checkout@v7
+      - id: uv
+        name: Use the images' uv version
+        working-directory: .
+        run: |
+          api=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/api/Dockerfile)
+          worker=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/worker/Dockerfile)
+          [ -n "$api" ] && [ "$api" = "$worker" ] || { echo "uv tags differ or missing: api=$api worker=$worker"; exit 1; }
+          echo "version=$api" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ steps.uv.outputs.version }}
+          python-version: "3.12"
+          cache-python: true
+          cache-suffix: perf
+          cache-dependency-glob: perf/uv.lock
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -136,9 +175,21 @@ jobs:
         working-directory: packages/core
     steps:
       - uses: actions/checkout@v7
+      - id: uv
+        name: Use the images' uv version
+        working-directory: .
+        run: |
+          api=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/api/Dockerfile)
+          worker=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/worker/Dockerfile)
+          [ -n "$api" ] && [ "$api" = "$worker" ] || { echo "uv tags differ or missing: api=$api worker=$worker"; exit 1; }
+          echo "version=$api" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v7
         with:
+          version: ${{ steps.uv.outputs.version }}
+          python-version: "3.12"
+          cache-python: true
           cache-suffix: core
+          cache-dependency-glob: packages/core/uv.lock
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -147,7 +198,7 @@ jobs:
       - name: Audit runtime dependencies
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --progress-spinner off
+          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --progress-spinner off
 
   providers:
     # packages/providers: AI provider interfaces shared by the api and worker images.
@@ -157,9 +208,21 @@ jobs:
         working-directory: packages/providers
     steps:
       - uses: actions/checkout@v7
+      - id: uv
+        name: Use the images' uv version
+        working-directory: .
+        run: |
+          api=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/api/Dockerfile)
+          worker=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/worker/Dockerfile)
+          [ -n "$api" ] && [ "$api" = "$worker" ] || { echo "uv tags differ or missing: api=$api worker=$worker"; exit 1; }
+          echo "version=$api" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v7
         with:
+          version: ${{ steps.uv.outputs.version }}
+          python-version: "3.12"
+          cache-python: true
           cache-suffix: providers
+          cache-dependency-glob: packages/providers/uv.lock
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -168,7 +231,7 @@ jobs:
       - name: Audit runtime dependencies
         run: |
           uv export --frozen --no-dev --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --progress-spinner off
+          uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --progress-spinner off
 
   web:
     runs-on: ubuntu-latest
@@ -190,13 +253,26 @@ jobs:
       - run: npm run format:check
       - run: npm run typecheck
       - run: npm run test:coverage
-      - run: npm run build
+      # Build only: `npm run build` would repeat the typecheck above.
+      - run: npx --no-install vite build
 
   pre-commit:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - id: uv
+        name: Use the images' uv version
+        working-directory: .
+        run: |
+          api=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/api/Dockerfile)
+          worker=$(sed -n 's|^FROM ghcr.io/astral-sh/uv:\([^ ]*\) AS uv$|\1|p' services/worker/Dockerfile)
+          [ -n "$api" ] && [ "$api" = "$worker" ] || { echo "uv tags differ or missing: api=$api worker=$worker"; exit 1; }
+          echo "version=$api" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@v7
+        with:
+          version: ${{ steps.uv.outputs.version }}
+          cache-suffix: pre-commit
+          cache-dependency-glob: .pre-commit-config.yaml
       - uses: actions/cache@v6
         with:
           path: ~/.cache/pre-commit
@@ -204,7 +280,7 @@ jobs:
       # Lint and format hooks are skipped here: the api, worker and web jobs already run them.
       - run: uvx pre-commit run --all-files --show-diff-on-failure
         env:
-          SKIP: ruff-api,ruff-format-api,ruff-worker,ruff-format-worker,ruff-core,ruff-format-core,ruff-providers,ruff-format-providers,prettier-web,eslint-web
+          SKIP: ruff-api,ruff-format-api,ruff-perf,ruff-format-perf,ruff-worker,ruff-format-worker,ruff-core,ruff-format-core,ruff-providers,ruff-format-providers,prettier-web,eslint-web
 
   docker:
     # Builds each image (no push), checks it runs as an arbitrary non-root UID the way
