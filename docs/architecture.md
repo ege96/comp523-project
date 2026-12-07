@@ -175,12 +175,20 @@ uv run python -m swayambhu_api.migrate check                              # mode
 - Migrations are forward-only unless a downgrade is written, so rolling back the image doesn't undo one that already ran. Take a database backup first (see the deploy guide). Prefer migrations the previous release can still run against (add columns before using them, drop them a release later).
 - A database created earlier from `db/init/002_admins.sql` is adopted by the first migration without changes.
 
-Integration tests wipe tables and roll migrations back and forth, so they refuse to run unless the database name ends in `_test`:
+API and worker integration tests create uniquely named `*_test` databases, one per pytest
+process, and remove them when the run finishes. `DATABASE_URL` is a connection template;
+the role needs access to the `postgres` maintenance database, `CREATEDB`, and permission to
+install pgvector. API databases are migrated before test collection. Default unit-only
+runs do not connect to PostgreSQL.
 
 ```sh
-createdb swayambhu_test && psql swayambhu_test -f db/init/001_extensions.sql
-DATABASE_URL=postgresql://swayambhu@localhost:5432/swayambhu_test uv run pytest -m integration
+cd services/api  # or services/worker
+DATABASE_URL=postgresql://swayambhu@localhost:5432/postgres uv run pytest -m '' -n 2 --cov
 ```
+
+The controller also cleans up databases belonging to crashed or replacement workers. A hard
+kill of the controller can leave disposable databases behind. Perf's integration tests
+retain their explicit, pre-created `*_test` database requirement.
 
 ## Web and API hardening
 

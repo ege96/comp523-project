@@ -8,13 +8,8 @@ import platform
 import subprocess
 import sys
 import time
-import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
-
-import psycopg
-from psycopg import sql
 
 ROOT = Path(__file__).resolve().parents[1]
 ORDERS = ((0, 2, 4), (2, 4, 0), (4, 0, 2))
@@ -50,31 +45,14 @@ def evidence(directory: Path) -> dict[str, object]:
     }
 
 
-def run(suite: str, workers: int, output: Path, base_url: str) -> dict[str, object]:
+def run(suite: str, workers: int, output: Path) -> dict[str, object]:
     directory = output / f"workers-{workers}"
     directory.mkdir()
-    parts = urlsplit(base_url)
-    name = f"bench_{suite}_{uuid.uuid4().hex[:12]}_test"
-    url = urlunsplit(parts._replace(path=f"/{name}"))
-    admin_url = urlunsplit(parts._replace(path="/postgres"))
-    env = dict(os.environ, DATABASE_URL=url)
+    env = dict(os.environ)
     result: dict[str, object] = {"suite": suite, "workers": workers, "success": False}
-    created = False
     try:
-        with psycopg.connect(admin_url, autocommit=True) as connection:
-            connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-        created = True
-        with psycopg.connect(url, autocommit=True) as connection:
-            connection.execute((ROOT / "db/init/001_extensions.sql").read_text())
-        started = time.perf_counter()
-        # Serial CI migrates before pytest; parallel workers migrate their own databases.
-        if suite == "api" and workers == 0:
-            command(
-                [sys.executable, "-m", "swayambhu_api.migrate", "upgrade", "head"],
-                env,
-                directory / "migration.log",
-            )
-        result["pytest_seconds"] = command(
+        # The same pytest setup provisions and cleans databases in every configuration.
+        result["test_step_seconds"] = command(
             [
                 sys.executable,
                 "-m",
@@ -95,17 +73,10 @@ def run(suite: str, workers: int, output: Path, base_url: str) -> dict[str, obje
             env,
             directory / "pytest.log",
         )
-        result["test_step_seconds"] = time.perf_counter() - started
         result.update(evidence(directory))
         result["success"] = True
-    except (subprocess.SubprocessError, OSError, psycopg.Error, ValueError) as error:
+    except (subprocess.SubprocessError, OSError, ValueError) as error:
         result["error"] = str(error)
-    finally:
-        if created:
-            with psycopg.connect(admin_url, autocommit=True) as connection:
-                connection.execute(
-                    sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name))
-                )
     (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(
         json.dumps({key: value for key, value in result.items() if key != "test_identities"}),
@@ -120,9 +91,6 @@ def main() -> int:
     parser.add_argument("--trial", type=int, choices=range(3), required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    base_url = os.environ["DATABASE_URL"]
-    if not urlsplit(base_url).path.endswith("_test"):
-        parser.error("DATABASE_URL must name a disposable *_test database")
     output = args.output.resolve()
     output.mkdir(parents=True)
     os.chdir(ROOT / "services" / args.suite)
@@ -139,7 +107,7 @@ def main() -> int:
         "github_run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
     }
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
-    results = [run(args.suite, workers, output, base_url) for workers in ORDERS[args.trial]]
+    results = [run(args.suite, workers, output) for workers in ORDERS[args.trial]]
     successful = all(result["success"] for result in results)
     same_tests = successful and all(
         result["test_identities"] == results[0]["test_identities"] for result in results
