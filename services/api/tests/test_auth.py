@@ -18,6 +18,7 @@ from swayambhu_api.tokens import TokenVerifier
 from tests.fakes import FakeAdminStore, Row, TokenSigner
 
 Route = tuple[str, str]  # method, path
+ADMIN_CHANGES_ROUTE: Route = ("GET", "/api/admin/changes")
 
 # Routes anyone may call. Every other route must turn away anonymous requests;
 # test_anonymous_cannot_reach_any_other_route enforces that for routes added later.
@@ -93,10 +94,20 @@ def test_anonymous_cannot_reach_any_other_route(client: TestClient, method: str,
     assert res.status_code == 401, f"{method} {path} answered an anonymous request"
 
 
-@pytest.mark.parametrize(("method", "path"), admin_only_routes())
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        pytest.param(*route, marks=pytest.mark.integration if route == ADMIN_CHANGES_ROUTE else ())
+        for route in admin_only_routes()
+    ],
+)
 def test_signed_in_non_admin_cannot_reach_any_other_route(
-    client: TestClient, signer: TokenSigner, method: str, path: str
+    client: TestClient, signer: TokenSigner, request: pytest.FixtureRequest, method: str, path: str
 ) -> None:
+    if (method, path) == ADMIN_CHANGES_ROUTE:
+        # SSE authorization opens its own session instead of using the fake admin store.
+        database_url = request.getfixturevalue("database_url")
+        app.dependency_overrides[get_settings] = lambda: Settings(database_url=database_url)
     res = client.request(method, path, headers=bearer(signer.token("stranger")))
     assert res.status_code == 403, f"{method} {path} answered a non-admin"
 
