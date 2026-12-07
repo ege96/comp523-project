@@ -112,6 +112,10 @@ Keep parametrized test collection deterministic, declare integration dependencie
 fixtures and markers, and place reusable infrastructure in `tests/support`. Tests that
 exercise commits, locks, notifications or migrations retain real PostgreSQL transactions.
 
+The `Pytest worker benchmark` workflow compares serial, two-process and four-process runs,
+including test identities, outcomes and executed coverage. Run it manually or add the
+`benchmark-pytest` label to a PR; normal pushes do not run the benchmark.
+
 Dependabot opens one grouped PR a week for uv, npm, GitHub Actions and Docker base images (`.github/dependabot.yml`). Security updates arrive as their own PRs while Dependabot alerts are on in the repository settings.
 
 ## Deployment

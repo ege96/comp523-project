@@ -3,9 +3,7 @@ name: Pytest worker benchmark
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - .github/workflows/pytest-benchmark.yml
-      - scripts/benchmark_pytest.py
+    types: [labeled]
 
 permissions:
   contents: read
@@ -16,7 +14,7 @@ concurrency:
 
 jobs:
   benchmark:
-    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'ci/pytest-parallel-experiment'
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'benchmark-pytest'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

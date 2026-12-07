@@ -28,6 +28,21 @@ def evidence(directory: Path) -> dict[str, object]:
     # This file is produced by our pytest subprocess, rather than supplied externally.
     cases = ET.parse(directory / "junit.xml").findall(".//testcase")  # noqa: S314
     identities = sorted((case.get("classname"), case.get("name")) for case in cases)
+    outcomes = sorted(
+        (
+            case.get("classname"),
+            case.get("name"),
+            next(
+                (
+                    state
+                    for state in ("failure", "error", "skipped")
+                    if case.find(state) is not None
+                ),
+                "passed",
+            ),
+        )
+        for case in cases
+    )
     coverage = json.loads((directory / "coverage.json").read_text())
     executed = {
         name: {key: file.get(key, []) for key in ("executed_lines", "executed_branches")}
@@ -37,6 +52,7 @@ def evidence(directory: Path) -> dict[str, object]:
     return {
         "tests": len(cases),
         "test_identities": identities,
+        "test_outcomes": outcomes,
         "failures": sum(case.find("failure") is not None for case in cases),
         "errors": sum(case.find("error") is not None for case in cases),
         "skipped": sum(case.find("skipped") is not None for case in cases),
@@ -48,7 +64,7 @@ def evidence(directory: Path) -> dict[str, object]:
 def run(suite: str, workers: int, output: Path) -> dict[str, object]:
     directory = output / f"workers-{workers}"
     directory.mkdir()
-    env = dict(os.environ)
+    env = dict(os.environ, COVERAGE_FILE=str(directory / ".coverage"))
     result: dict[str, object] = {"suite": suite, "workers": workers, "success": False}
     try:
         # The same pytest setup provisions and cleans databases in every configuration.
@@ -79,7 +95,13 @@ def run(suite: str, workers: int, output: Path) -> dict[str, object]:
         result["error"] = str(error)
     (directory / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(
-        json.dumps({key: value for key, value in result.items() if key != "test_identities"}),
+        json.dumps(
+            {
+                key: value
+                for key, value in result.items()
+                if key not in {"test_identities", "test_outcomes"}
+            }
+        ),
         flush=True,
     )
     return result
@@ -110,7 +132,9 @@ def main() -> int:
     results = [run(args.suite, workers, output) for workers in ORDERS[args.trial]]
     successful = all(result["success"] for result in results)
     same_tests = successful and all(
-        result["test_identities"] == results[0]["test_identities"] for result in results
+        result["test_identities"] == results[0]["test_identities"]
+        and result["test_outcomes"] == results[0]["test_outcomes"]
+        for result in results
     )
     same_coverage = (
         successful and len({result["executed_coverage_sha256"] for result in results}) == 1
@@ -122,7 +146,7 @@ def main() -> int:
         "same_executed_lines_and_branches": same_coverage,
     }
     (output / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-    print(f"Identical test identities: {same_tests}; identical coverage: {same_coverage}")
+    print(f"Identical tests and outcomes: {same_tests}; identical coverage: {same_coverage}")
     return 0 if successful and same_tests and same_coverage else 1
 
 

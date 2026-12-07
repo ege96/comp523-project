@@ -1,5 +1,6 @@
 """Disposable PostgreSQL databases for the API and worker test suites."""
 
+import ast
 import os
 from contextlib import ExitStack
 from itertools import count
@@ -16,6 +17,37 @@ _DATABASE_URL = pytest.StashKey[str]()
 _WORKER_URL_KEY = "swayambhu_test_database_url"
 
 
+def _may_select_integration(expression: str) -> bool:
+    """Conservatively evaluate the marker expression with integration present."""
+    expression = expression.strip()
+    if not expression:
+        return True
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except SyntaxError:
+        # Pytest also accepts marker names that are not Python identifiers.
+        return True
+
+    def possible(node: ast.AST) -> set[bool]:
+        if isinstance(node, ast.Name) and node.id == "integration":
+            return {True}
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            return {not value for value in possible(node.operand)}
+        if isinstance(node, ast.BoolOp):
+            conjunction = isinstance(node.op, ast.And)
+            values = {conjunction}
+            for child in node.values:
+                values = {
+                    (left and right) if conjunction else (left or right)
+                    for left in values
+                    for right in possible(child)
+                }
+            return values
+        return {False, True}
+
+    return True in possible(tree.body)
+
+
 class _Databases:
     """Only the pytest controller (or serial runner) creates and drops databases."""
 
@@ -27,14 +59,19 @@ class _Databases:
             or "dbname" in parse_qs(self._source.query, keep_blank_values=True)
         ):
             raise pytest.UsageError("Set DATABASE_URL to a PostgreSQL URL with a database path.")
-        self._maintenance_url = self._source._replace(path="/postgres").geturl()
+        self._maintenance_url = self._url("postgres")
         self._prefix = f"pytest_{uuid4().hex}"
         self._sequence = count()
         self._cleanup = cleanup
 
+    def _url(self, database: str) -> str:
+        # geturl() collapses postgresql:///db to postgresql:/db, which libpq rejects.
+        url = f"{self._source.scheme}://{self._source.netloc}/{database}"
+        return f"{url}?{self._source.query}" if self._source.query else url
+
     def create(self) -> str:
         name = f"{self._prefix}_{next(self._sequence)}_test"
-        url = self._source._replace(path=f"/{name}").geturl()
+        url = self._url(name)
         try:
             with psycopg.connect(self._maintenance_url, autocommit=True, connect_timeout=5) as conn:
                 conn.execute(
@@ -65,9 +102,8 @@ class _Databases:
 def configure_test_database(session: pytest.Session, source_url: str) -> str | None:
     """Select a database before pytest imports the test modules and their application code."""
     config = session.config
-    # Both services default to this unit-only selection. Collection needs no server either.
-    mark_expression = " ".join(config.getoption("markexpr").split())
-    if config.getoption("collectonly") or mark_expression == "not integration":
+    # Collection and selections excluding integration need no server.
+    if config.getoption("collectonly") or not _may_select_integration(config.getoption("markexpr")):
         return None
 
     workerinput = getattr(config, "workerinput", None)
