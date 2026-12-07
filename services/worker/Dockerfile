@@ -5,11 +5,12 @@ FROM mwader/static-ffmpeg:9.1 AS ffmpeg
 
 # ---- model: the local embedding model (EMBEDDING_PROVIDER=local), baked in so pods never
 # download it. Lands in /opt/models/<EMBEDDING_MODEL> (LOCAL_MODEL_DIR's default). Build
-# with --build-arg EMBEDDING_MODEL= to leave it out. Pin the revision to a commit once
-# the model is settled; verify the repo still ships onnx/model.onnx.
+# with --build-arg EMBEDDING_MODEL= to leave it out. The revision is a
+# commit, so cached and fresh builds get the same weights. Changing it changes the
+# embeddings (reindex after); check the repo still ships onnx/model.onnx.
 FROM python:3.12-slim AS model
 ARG EMBEDDING_MODEL=intfloat/multilingual-e5-small
-ARG EMBEDDING_MODEL_REVISION=main
+ARG EMBEDDING_MODEL_REVISION=614241f622f53c4eeff9890bdc4f31cfecc418b3
 # Moves the weights to model.onnx.data, which ONNX Runtime memory-maps (about half the
 # memory, no load spike). Keep the onnxruntime pin equal to the version in uv.lock.
 # Uses pip, not uv, so the weekly uv bump doesn't invalidate this stage and download
